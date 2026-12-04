@@ -4,17 +4,31 @@ ENV DEBIAN_FRONTEND=noninteractive \
     NODE_ENV=production \
     TZ=Asia/Shanghai
 
-# apt 加超时重试，国内镜像慢时不会无限卡死；主源腾讯云，update 失败自动降级 阿里云→中科大
-# （清华 TUNA 会对机房 IP 整站 403，不再使用）
+# apt 加超时重试；依次尝试多个国内镜像（https 优先，防机房 80 端口被拦/劫持 403），
+# 全部失败时打印 DNS/源诊断信息再退出。清华 TUNA 会对机房 IP 整站 403，不再使用。
 RUN echo 'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "3";\nAcquire::http::Pipeline-Depth "0";' > /etc/apt/apt.conf.d/99timeout \
-    && sed -i 's@//.*archive.ubuntu.com@//mirrors.cloud.tencent.com@g; s@//security.ubuntu.com@//mirrors.cloud.tencent.com@g' /etc/apt/sources.list \
-    && (apt-get update \
-        || (echo 'WARN: tencent mirror failed, fallback to aliyun' \
-            && sed -i 's@//mirrors.cloud.tencent.com@//mirrors.aliyun.com@g' /etc/apt/sources.list \
-            && apt-get update \
-            || (echo 'WARN: aliyun mirror failed, fallback to ustc' \
-                && sed -i 's@//mirrors.aliyun.com@//mirrors.ustc.edu.cn@g' /etc/apt/sources.list \
-                && apt-get update))) \
+    && ok=""; \
+    for U in \
+      https://mirrors.cloud.tencent.com/ubuntu/ \
+      https://mirrors.aliyun.com/ubuntu/ \
+      http://mirrors.cloud.tencent.com/ubuntu/ \
+      https://mirrors.ustc.edu.cn/ubuntu/ \
+      http://mirrors.aliyun.com/ubuntu/ \
+      http://mirrors.huaweicloud.com/ubuntu/ \
+    ; do \
+      echo "===== apt mirror try: $U ====="; \
+      printf 'deb %s jammy main restricted universe multiverse\ndeb %s jammy-updates main restricted universe multiverse\ndeb %s jammy-backports main restricted universe multiverse\ndeb %s jammy-security main restricted universe multiverse\n' "$U" "$U" "$U" "$U" > /etc/apt/sources.list; \
+      if apt-get update; then ok="$U"; break; fi; \
+    done; \
+    if [ -z "$ok" ]; then \
+      echo '===== ALL APT MIRRORS FAILED - diagnostics ====='; \
+      echo '--- sources.list ---'; cat /etc/apt/sources.list; \
+      echo '--- resolv.conf ---'; cat /etc/resolv.conf; \
+      getent hosts mirrors.aliyun.com || echo 'DNS FAIL: cannot resolve mirrors.aliyun.com'; \
+      getent hosts mirrors.cloud.tencent.com || echo 'DNS FAIL: cannot resolve mirrors.cloud.tencent.com'; \
+      exit 100; \
+    fi; \
+    echo "===== apt mirror in use: $ok =====" \
     && apt-get install -y --no-install-recommends \
       curl ca-certificates gnupg tzdata xz-utils \
       fonts-wqy-microhei fonts-noto-cjk fonts-droid-fallback \
