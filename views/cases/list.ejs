@@ -285,8 +285,10 @@
   });
   async function delCase(id, caseNo) {
     if (!(await confirmBox('确定将案件「' + caseNo + '」移入回收站？可在回收站中恢复或彻底删除。', '删除案件'))) return;
+    const cpw = prompt('请输入您的登录密码以确认删除：');
+    if (!cpw) return;
     try {
-      await postJSON('/api/cases/' + id + '/delete', {});
+      await postJSON('/api/cases/' + id + '/delete', { confirm_password: cpw });
       toast('案件已移入回收站', 'success');
       setTimeout(() => location.reload(), 500);
     } catch (err) { toast(err.message || '删除失败', 'danger'); }

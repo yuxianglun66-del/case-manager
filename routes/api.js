@@ -82,6 +82,15 @@ function validatePasswordStrength(pw) {
   return null;
 }
 
+/* 二次确认：校验 req.body.confirm_password 是否为当前操作者的登录密码（删除案件等高危操作用） */
+async function verifyConfirmPassword(req) {
+  const confirmPw = req.body.confirm_password || '';
+  if (!confirmPw) return { ok: false, status: 400, msg: '删除案件需输入您的登录密码确认', require_confirm: true };
+  const me = (await pool.query(`SELECT password_hash FROM users WHERE id = $1`, [req.session.user.id])).rows[0];
+  if (!me || !(await bcrypt.compare(confirmPw, me.password_hash))) return { ok: false, status: 403, msg: '确认密码错误' };
+  return { ok: true };
+}
+
 function needCase(req, res, next) {
   getCaseForPermission(req)
     .then((c) => {
@@ -335,6 +344,8 @@ router.post('/cases/:id/delete', requirePermission('cases.delete'), needCase, as
   try {
     const id = req.caseRow.id;
     if (req.caseRow.deleted_at) return res.status(400).json({ error: '案件已在回收站中' });
+    const ck = await verifyConfirmPassword(req);
+    if (!ck.ok) return res.status(ck.status).json({ error: ck.msg, ...(ck.require_confirm ? { require_confirm: true } : {}) });
     await pool.query(
       `UPDATE cases SET deleted_at = now(), deleted_by = $2, updated_at = now() WHERE id = $1`,
       [id, req.session.user.id]
@@ -367,6 +378,8 @@ router.post('/cases/:id/restore', requirePermission('cases.delete'), needCase, a
 
 /* ---------- 彻底删除（仅管理员，须先在回收站） ---------- */
 router.post('/cases/:id/delete/permanent', requirePermission('cases.delete'), needCase, async (req, res, next) => {
+  const ck = await verifyConfirmPassword(req);
+  if (!ck.ok) return res.status(ck.status).json({ error: ck.msg, ...(ck.require_confirm ? { require_confirm: true } : {}) });
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -414,6 +427,8 @@ router.post('/recycle/restore', requirePermission('cases.delete'), async (req, r
 
 /* ---------- 回收站：清空（仅管理员，彻底删除全部已删除案件） ---------- */
 router.post('/recycle/empty', requirePermission('cases.delete'), async (req, res, next) => {
+  const ck = await verifyConfirmPassword(req);
+  if (!ck.ok) return res.status(ck.status).json({ error: ck.msg, ...(ck.require_confirm ? { require_confirm: true } : {}) });
   const client = await pool.connect();
   try {
     await client.query('BEGIN');

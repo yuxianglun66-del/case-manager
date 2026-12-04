@@ -104,8 +104,10 @@
   }
   async function purgeCase(id, caseNo) {
     if (!(await confirmBox('确定彻底删除案件「' + caseNo + '」？该操作将永久删除案件及所有附件、合同记录，无法恢复。', '彻底删除'))) return;
+    const cpw = prompt('请输入您的登录密码以确认彻底删除：');
+    if (!cpw) return;
     try {
-      await postJSON('/api/cases/' + id + '/delete/permanent', {});
+      await postJSON('/api/cases/' + id + '/delete/permanent', { confirm_password: cpw });
       toast('案件已彻底删除', 'success');
       setTimeout(() => location.reload(), 500);
     } catch (err) { toast(err.message || '删除失败', 'danger'); }
@@ -122,8 +124,10 @@
   });
   document.getElementById('btnEmptyTrash').addEventListener('click', async () => {
     if (!(await confirmBox('确定清空回收站？将彻底删除全部 ' + <%= total %> + ' 个已删除案件及其附件、合同记录，无法恢复。', '清空回收站'))) return;
+    const cpw = prompt('请输入您的登录密码以确认清空回收站：');
+    if (!cpw) return;
     try {
-      const data = await postJSON('/api/recycle/empty', {});
+      const data = await postJSON('/api/recycle/empty', { confirm_password: cpw });
       toast(`已彻底删除 ${data.removed || 0} 个案件`, 'success');
       setTimeout(() => location.reload(), 500);
     } catch (err) { toast(err.message || '清空失败', 'danger'); }
