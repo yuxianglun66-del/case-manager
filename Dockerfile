@@ -4,10 +4,17 @@ ENV DEBIAN_FRONTEND=noninteractive \
     NODE_ENV=production \
     TZ=Asia/Shanghai
 
-# apt 加超时重试，国内镜像慢时不会无限卡死
+# apt 加超时重试，国内镜像慢时不会无限卡死；主源腾讯云，update 失败自动降级 阿里云→中科大
+# （清华 TUNA 会对机房 IP 整站 403，不再使用）
 RUN echo 'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "3";\nAcquire::http::Pipeline-Depth "0";' > /etc/apt/apt.conf.d/99timeout \
-    && sed -i 's@//.*archive.ubuntu.com@//mirrors.tuna.tsinghua.edu.cn@g; s@//security.ubuntu.com@//mirrors.tuna.tsinghua.edu.cn@g' /etc/apt/sources.list \
-    && apt-get update \
+    && sed -i 's@//.*archive.ubuntu.com@//mirrors.cloud.tencent.com@g; s@//security.ubuntu.com@//mirrors.cloud.tencent.com@g' /etc/apt/sources.list \
+    && (apt-get update \
+        || (echo 'WARN: tencent mirror failed, fallback to aliyun' \
+            && sed -i 's@//mirrors.cloud.tencent.com@//mirrors.aliyun.com@g' /etc/apt/sources.list \
+            && apt-get update \
+            || (echo 'WARN: aliyun mirror failed, fallback to ustc' \
+                && sed -i 's@//mirrors.aliyun.com@//mirrors.ustc.edu.cn@g' /etc/apt/sources.list \
+                && apt-get update))) \
     && apt-get install -y --no-install-recommends \
       curl ca-certificates gnupg tzdata xz-utils \
       fonts-wqy-microhei fonts-noto-cjk fonts-droid-fallback \
