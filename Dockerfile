@@ -4,21 +4,26 @@ ENV DEBIAN_FRONTEND=noninteractive \
     NODE_ENV=production \
     TZ=Asia/Shanghai
 
-# apt 加超时重试；依次尝试多个国内镜像（https 优先，防机房 80 端口被拦/劫持 403），
-# 全部失败时打印 DNS/源诊断信息再退出。清华 TUNA 会对机房 IP 整站 403，不再使用。
+# apt 加超时重试；依次尝试多个国内 http 镜像，全部失败时打印 DNS/源诊断再退出。
+# 注意1：ubuntu:22.04 基础镜像无 ca-certificates，https 源必握手失败，只能 http。
+# 注意2：apt 2.4 索引全部失败时 apt-get update 也可能返回 0（只 W: 不 E:），
+#        所以成功判定必须校验 InRelease 索引真的落盘，不能信退出码。
+# 清华 TUNA 会对机房 IP 整站 403，不再使用。
 RUN echo 'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "3";\nAcquire::http::Pipeline-Depth "0";' > /etc/apt/apt.conf.d/99timeout \
     && ok=""; \
     for U in \
-      https://mirrors.cloud.tencent.com/ubuntu/ \
-      https://mirrors.aliyun.com/ubuntu/ \
       http://mirrors.cloud.tencent.com/ubuntu/ \
-      https://mirrors.ustc.edu.cn/ubuntu/ \
       http://mirrors.aliyun.com/ubuntu/ \
+      http://mirrors.ustc.edu.cn/ubuntu/ \
       http://mirrors.huaweicloud.com/ubuntu/ \
+      http://mirrors.163.com/ubuntu/ \
     ; do \
       echo "===== apt mirror try: $U ====="; \
+      rm -rf /var/lib/apt/lists/*; \
       printf 'deb %s jammy main restricted universe multiverse\ndeb %s jammy-updates main restricted universe multiverse\ndeb %s jammy-backports main restricted universe multiverse\ndeb %s jammy-security main restricted universe multiverse\n' "$U" "$U" "$U" "$U" > /etc/apt/sources.list; \
-      if apt-get update; then ok="$U"; break; fi; \
+      apt-get update || true; \
+      if ls /var/lib/apt/lists/*InRelease >/dev/null 2>&1; then ok="$U"; echo "===== mirror OK: $U ====="; break; fi; \
+      echo "===== WARN: mirror failed: $U ====="; \
     done; \
     if [ -z "$ok" ]; then \
       echo '===== ALL APT MIRRORS FAILED - diagnostics ====='; \
