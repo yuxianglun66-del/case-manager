@@ -170,7 +170,10 @@
               <td class="hide-mobile" style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="<%= c.next_action || '' %>"><%= c.next_action || '—' %></td>
               <td class="hide-mobile text-muted"><%= c.updated_at ? fmtDateTime(c.updated_at) : '' %></td>
               <% if (can('cases.delete')) { %>
-              <td class="text-end" style="width:50px"><button class="btn btn-ico btn-outline-danger" title="删除案件" onclick="event.stopPropagation(); delCase(<%= c.id %>, '<%= c.case_no.replace(/[\\'\"<>]/g,'') %>')"><i class="bi bi-trash"></i></button></td>
+              <td class="text-end" style="width:84px" >
+                <% if (can('cases.create')) { %><button class="btn btn-ico btn-outline-secondary" title="复制案件（生成新案件，带基础信息与当事人）" onclick="event.stopPropagation(); duplicateCase(<%= c.id %>, '<%= c.case_no.replace(/[\\'\"<>]/g,'') %>')"><i class="bi bi-copy"></i></button><% } %>
+                <button class="btn btn-ico btn-outline-danger" title="删除案件" onclick="event.stopPropagation(); delCase(<%= c.id %>, '<%= c.case_no.replace(/[\\'\"<>]/g,'') %>')"><i class="bi bi-trash"></i></button>
+              </td>
               <% } %>
             </tr>
           <% }) %>
@@ -292,6 +295,14 @@
       toast('案件已移入回收站', 'success');
       setTimeout(() => location.reload(), 500);
     } catch (err) { toast(err.message || '删除失败', 'danger'); }
+  }
+  async function duplicateCase(id, caseNo) {
+    if (!(await confirmBox('将复制案件「' + caseNo + '」的基础信息与全部当事人，生成一个新案件（进度、费用、合同、附件不复制）。复制后可修改案件类型并填写专项信息。确定继续？', '复制案件'))) return;
+    try {
+      const data = await postJSON('/api/cases/' + id + '/duplicate', {});
+      toast('已复制为新案件 ' + data.case_no, 'success');
+      setTimeout(() => location.href = '/cases/' + data.id + '/edit', 600);
+    } catch (err) { toast(err.message || '复制失败', 'danger'); }
   }
   function pickFile(input) {
     try {

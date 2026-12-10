@@ -28,6 +28,9 @@
     <% if (can('cases.edit')) { %>
     <a href="/cases/<%= caseData.id %>/edit" class="btn btn-outline-primary"><i class="bi bi-pencil-fill"></i> 编辑</a>
     <% } %>
+    <% if (can('cases.create')) { %>
+    <button class="btn btn-outline-secondary" onclick="duplicateCase()"><i class="bi bi-copy"></i> 复制案件</button>
+    <% } %>
     <a href="/cases" class="btn btn-light"><i class="bi bi-arrow-left"></i> 返回</a>
   </div>
 </div>
@@ -762,6 +765,15 @@
       toast(err.message, 'danger');
     }
   });
+
+  async function duplicateCase() {
+    if (!(await confirmBox('将复制该案件的基础信息与全部当事人，生成一个新案件（进度、费用、合同、附件不复制）。复制后可修改案件类型并填写专项信息。确定继续？', '复制案件'))) return;
+    try {
+      const data = await postJSON('/api/cases/' + CASE_ID + '/duplicate', {});
+      toast('已复制为新案件 ' + data.case_no, 'success');
+      setTimeout(() => location.href = '/cases/' + data.id + '/edit', 600);
+    } catch (err) { toast(err.message || '复制失败', 'danger'); }
+  }
 
   async function delFile(id) {
     if (!(await confirmBox('确定删除该附件吗？删除后无法恢复。', '删除附件'))) return;

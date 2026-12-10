@@ -184,6 +184,63 @@ router.post('/cases/create', requirePermission('cases.create'), async (req, res,
   finally { client.release(); }
 });
 
+/* ---------- 复制案件（同一当事人多种类型案件快捷录入）----------
+   复制：基础信息(title/client_name/签单信息/费用协议备注) + 全部当事人 + 专项字段值(仅保留属于新类型的)
+   不复制：进度状态/历史/提醒/附件/费用流水/合同签署（新案件从头开始）
+   复制后跳编辑页：改案件类型、填新类型专项信息 */
+router.post('/cases/:id/duplicate', requirePermission('cases.create'), needCase, async (req, res, next) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const user = req.session.user;
+    const src = req.caseRow;
+
+    // 目标类型：请求体指定（复制后改类型录入）则校验，否则沿用原类型
+    let typeId = parseInt(req.body.case_type_id, 10) || null;
+    let type = null;
+    if (typeId) {
+      type = (await client.query(`SELECT * FROM case_types WHERE id = $1 AND active = TRUE`, [typeId])).rows[0];
+      if (!type) { await client.query('ROLLBACK'); return res.status(400).json({ error: '目标案件类型不存在或已停用' }); }
+    } else {
+      typeId = src.case_type_id;
+      type = (await client.query(`SELECT * FROM case_types WHERE id = $1`, [typeId])).rows[0];
+    }
+    const caseNo = await generateCaseNo(client, typeId, type.code);
+
+    const ins = await client.query(
+      `INSERT INTO cases (case_no, case_type_id, title, client_name, assignee_id, created_by, sign_staff_id, sign_date, fee_agreement, fee_details)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      [caseNo, typeId, src.title, src.client_name, src.assignee_id, user.id, src.sign_staff_id, src.sign_date, src.fee_agreement, src.fee_details]
+    );
+    const newId = ins.rows[0].id;
+
+    // 当事人整表复制（含扩展字段）
+    await client.query(
+      `INSERT INTO case_parties (case_id, name, role, gender, age, id_card, phone, address, contact_person, contact_phone, injury_info, hospital_dept, remark, sort)
+       SELECT $1, name, role, gender, age, id_card, phone, address, contact_person, contact_phone, injury_info, hospital_dept, remark, sort
+       FROM case_parties WHERE case_id = $2 ORDER BY sort`,
+      [newId, src.id]
+    );
+
+    // 专项字段值：只复制属于新类型的字段（类型变了，新类型专属字段留空待填）
+    await client.query(
+      `INSERT INTO case_field_values (case_id, field_id, value)
+       SELECT $1, v.field_id, v.value
+       FROM case_field_values v
+       JOIN case_fields f ON f.id = v.field_id AND f.active = TRUE
+       WHERE v.case_id = $2 AND f.case_type_id = $3
+       ON CONFLICT (case_id, field_id) DO NOTHING`,
+      [newId, src.id, typeId]
+    );
+
+    await addHistory(client, newId, 'created', user.id, { statusId: null, note: '复制自案号 ' + src.case_no });
+    await client.query('COMMIT');
+    await audit(req, '复制案件', { entity_type: 'case', entity_id: newId, detail: '案号 ' + caseNo + '「' + src.title + '」复制自 ' + src.case_no, after: { case_no: caseNo, source_id: src.id, case_type_id: typeId } });
+    res.json({ ok: true, id: newId, case_no: caseNo });
+  } catch (e) { await client.query('ROLLBACK'); next(e); }
+  finally { client.release(); }
+});
+
 /* ---------- 案件更新 ---------- */
 router.post('/cases/:id/update', requirePermission('cases.edit'), needCase, async (req, res, next) => {
   const client = await pool.connect();
