@@ -3,8 +3,12 @@
     <h1><%= mode === 'new' ? '新增案件' : '编辑案件' %></h1>
     <div class="lead"><%= caseData ? caseData.case_no : '' %></div>
   </div>
-  <a href="/cases" class="btn btn-light"><i class="bi bi-arrow-left"></i> 返回列表</a>
+  <div class="d-flex gap-2">
+    <button type="button" class="btn btn-outline-secondary" id="ocrBtn" onclick="document.getElementById('ocrPick').click()"><i class="bi bi-textscan"></i> 提取文字</button>
+    <a href="/cases" class="btn btn-light"><i class="bi bi-arrow-left"></i> 返回列表</a>
+  </div>
 </div>
+<input type="file" id="ocrPick" accept=".jpg,.jpeg,.png,.bmp,.webp,.gif,.pdf" style="display:none">
 
 <div class="card">
   <div class="card-body p-4">
@@ -219,4 +223,106 @@
       toast(err.message, 'danger');
     }
   });
+
+  /* ---------- OCR 提取文字 ---------- */
+  const OCR_MAX_PAGES = 5;
+  document.getElementById('ocrPick').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    const ocrBtn = document.getElementById('ocrBtn');
+    ocrBtn.disabled = true;
+    ocrBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> 识别中…';
+    const fd = new FormData();
+    fd.append('file', file);
+    try {
+      const r = await fetch('/api/ocr/extract', { method: 'POST', body: fd, credentials: 'same-origin' });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || '提取失败');
+      showOcrResult(data.text || '', file.name);
+    } catch (err) {
+      toast(err.message || '提取失败', 'danger');
+    } finally {
+      ocrBtn.disabled = false;
+      ocrBtn.innerHTML = '<i class="bi bi-textscan"></i> 提取文字';
+    }
+  });
+
+  function ocrFieldOptions() {
+    const fields = FIELDS[parseInt(document.getElementById('caseTypeSelect').value, 10)] || [];
+    const opts = [];
+    document.querySelectorAll('#caseForm [name]').forEach(el => {
+      if (el.type === 'hidden' || el.type === 'file') return;
+      const tag = el.tagName.toLowerCase();
+      if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') return;
+      if (el.type === 'checkbox' || el.type === 'radio') return;
+      let label = '';
+      if (el.name === 'title') label = '案件名称';
+      else if (el.name === 'fee_agreement') label = '费用协议';
+      else if (el.name === 'fee_details') label = '费用明细';
+      else if (el.name === 'status_note') label = '进度备注';
+      else if (el.name.startsWith('field_')) {
+        const f = fields.find(x => 'field_' + x.id === el.name);
+        label = f ? f.label : el.name;
+      } else return;
+      opts.push({ name: el.name, label: label + (el.value ? '（已有内容）' : '') });
+    });
+    return opts;
+  }
+
+  function showOcrResult(text, fileName) {
+    let old = document.getElementById('ocrModal'); if (old) old.remove();
+    const opts = ocrFieldOptions();
+    const selHtml = opts.map(o => `<option value="${o.name}">${o.label.replace(/</g,'&lt;')}</option>`).join('');
+    const div = document.createElement('div');
+    div.id = 'ocrModal';
+    div.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1080;display:flex;align-items:center;justify-content:center;padding:16px';
+    div.innerHTML = `
+      <div style="background:var(--bs-body-bg,#fff);border-radius:12px;max-width:720px;width:100%;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 8px 40px rgba(0,0,0,.25)">
+        <div style="padding:14px 18px;border-bottom:1px solid var(--bs-border-color,#dee2e6);display:flex;align-items:center;gap:8px">
+          <i class="bi bi-textscan"></i><strong>提取结果</strong>
+          <span class="text-muted small ms-1">${fileName ? String(fileName).replace(/</g,'&lt;') : ''}</span>
+          <button type="button" class="btn-close ms-auto" onclick="document.getElementById('ocrModal').remove()"></button>
+        </div>
+        <div style="padding:12px 18px;overflow:auto;flex:1;white-space:pre-wrap;font-size:14px;line-height:1.7" id="ocrText">${text.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</div>
+        <div style="padding:12px 18px;border-top:1px solid var(--bs-border-color,#dee2e6);display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <select id="ocrTarget" class="form-select form-select-sm" style="max-width:240px"><option value="">— 选择填入字段 —</option>${selHtml}</select>
+          <button type="button" class="btn btn-sm btn-primary" onclick="ocrFillField()"><i class="bi bi-box-arrow-in-down"></i> 填入</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" onclick="ocrCopyText()"><i class="bi bi-clipboard"></i> 复制全文</button>
+          <span class="text-muted small ms-auto">${text.length} 字</span>
+        </div>
+      </div>`;
+    document.body.appendChild(div);
+  }
+
+  function ocrFillField() {
+    const name = document.getElementById('ocrTarget').value;
+    if (!name) { toast('请先选择要填入的字段', 'danger'); return; }
+    const el = document.querySelector('#caseForm [name="' + name + '"]');
+    const text = document.getElementById('ocrText').textContent;
+    if (!el) { toast('字段不存在', 'danger'); return; }
+    if (el.tagName.toLowerCase() === 'select') {
+      const opt = Array.from(el.options).find(o => o.value === text || o.text === text);
+      if (!opt) { toast('识别文字与选项不匹配，请手动选择', 'danger'); return; }
+      el.value = opt.value;
+    } else {
+      el.value = el.value ? el.value + '\n' + text : text;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    el.focus();
+    document.getElementById('ocrModal').remove();
+    toast('已填入', 'success');
+  }
+
+  function ocrCopyText() {
+    const text = document.getElementById('ocrText').textContent;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => toast('已复制到剪贴板', 'success')).catch(() => toast('复制失败，请手动选择文本复制', 'danger'));
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); toast('已复制到剪贴板', 'success'); } catch (e) { toast('复制失败，请手动选择文本复制', 'danger'); }
+      ta.remove();
+    }
+  }
 </script>

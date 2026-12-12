@@ -6,6 +6,7 @@ const { pool } = require('../src/db');
 const { requireLogin, requirePermission, canViewCase } = require('../src/auth');
 const { hasPermission, BUILTIN_ROLES, roleExists, createRole, updateRole, deleteRole, getRoleLabel } = require('../src/permissions');
 const { upload, feeUpload, libraryUpload, validateUploadedFiles, contentTypeFor, isInlineSafe, getCaseForPermission, generateCaseNo, caseFolder } = require('../src/util');
+const { ocrUpload, extractText } = require('../src/ocr');
 const { convertOfficeToPdf, convertOfficeToPdfCached } = require('../src/convert');
 const { embedCjkFont, stampTextFields } = require('../src/pdf-utils');
 
@@ -2802,6 +2803,25 @@ router.get('/library/:lid/preview-file', requireLogin, async (req, res, next) =>
     res.setHeader('X-Content-Type-Options', 'nosniff');
     fs.createReadStream(servePath).pipe(res);
   } catch (e) { next(e); }
+});
+
+/* ---------- OCR 文字提取（表单「提取文字」按钮）----------
+   上传图片/PDF → 提取文字返回，不保存文件（临时目录用完即删） */
+router.post('/ocr/extract', requirePermission('cases.create'), ocrUpload.single('file'), async (req, res, next) => {
+  const tmpPath = req.file && req.file.path;
+  try {
+    if (!req.file) return res.status(400).json({ error: '请选择要提取文字的图片或 PDF' });
+    const ext = path.extname(req.file.originalname).toLowerCase();
+    const result = await extractText(tmpPath, ext);
+    if (!result.text || result.text.length < 2) {
+      return res.json({ ok: true, text: '', empty: true, ocr: result.ocr });
+    }
+    res.json({ ok: true, text: result.text, empty: false, ocr: result.ocr });
+  } catch (e) {
+    next(e);
+  } finally {
+    if (tmpPath) { try { fs.unlinkSync(tmpPath); } catch {} }
+  }
 });
 
 module.exports = router;

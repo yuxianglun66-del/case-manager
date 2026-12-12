@@ -38,6 +38,7 @@ RUN echo 'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::
       curl ca-certificates gnupg tzdata xz-utils \
       fonts-wqy-microhei fonts-noto-cjk fonts-droid-fallback \
       libreoffice-core libreoffice-calc libreoffice-common libreoffice-writer \
+      tesseract-ocr tesseract-ocr-chi-sim poppler-utils \
     && apt-get purge -y --auto-remove libreoffice-help* libreoffice-l10n* 2>/dev/null \
     && rm -rf /var/lib/apt/lists/* /usr/share/doc /usr/share/man /usr/share/locale
 
