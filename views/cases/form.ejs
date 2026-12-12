@@ -236,9 +236,7 @@
     const fd = new FormData();
     fd.append('file', file);
     try {
-      const r = await fetch('/api/ocr/extract', { method: 'POST', body: fd, credentials: 'same-origin' });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error || '提取失败');
+      const data = await postForm('/api/ocr/extract', fd);
       showOcrResult(data.text || '', file.name);
     } catch (err) {
       toast(err.message || '提取失败', 'danger');
