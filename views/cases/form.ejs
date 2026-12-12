@@ -274,22 +274,25 @@
     const selHtml = opts.map(o => `<option value="${o.name}">${o.label.replace(/</g,'&lt;')}</option>`).join('');
     const div = document.createElement('div');
     div.id = 'ocrModal';
+    // 配色走 layout.ejs 注入的主题 token：--surface-elevated 弹窗底 + --content-fg 文字 + --content-border 边框，深浅主题都清晰
     div.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1080;display:flex;align-items:center;justify-content:center;padding:16px';
     div.innerHTML = `
-      <div style="background:var(--bs-body-bg,#fff);border-radius:12px;max-width:720px;width:100%;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 8px 40px rgba(0,0,0,.25)">
-        <div style="padding:14px 18px;border-bottom:1px solid var(--bs-border-color,#dee2e6);display:flex;align-items:center;gap:8px">
+      <div style="background:var(--surface-elevated,#fff);color:var(--content-fg,#0f172a);border:1px solid var(--content-border,transparent);border-radius:12px;max-width:720px;width:100%;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 8px 40px rgba(0,0,0,.25)" onclick="event.stopPropagation()">
+        <div style="padding:14px 18px;border-bottom:1px solid var(--content-border,rgba(0,0,0,.1));display:flex;align-items:center;gap:8px;color:var(--content-fg,#0f172a)">
           <i class="bi bi-textscan"></i><strong>提取结果</strong>
-          <span class="text-muted small ms-1">${fileName ? String(fileName).replace(/</g,'&lt;') : ''}</span>
+          <span class="small ms-1" style="color:var(--content-muted,#64748b)">${fileName ? String(fileName).replace(/</g,'&lt;') : ''}</span>
           <button type="button" class="btn-close ms-auto" onclick="document.getElementById('ocrModal').remove()"></button>
         </div>
-        <div style="padding:12px 18px;overflow:auto;flex:1;white-space:pre-wrap;font-size:14px;line-height:1.7" id="ocrText">${text.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</div>
-        <div style="padding:12px 18px;border-top:1px solid var(--bs-border-color,#dee2e6);display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <div style="padding:12px 18px;overflow:auto;flex:1;white-space:pre-wrap;font-size:14px;line-height:1.7;color:var(--content-fg,#0f172a);user-select:text;-webkit-user-select:text;cursor:text" id="ocrText">${text.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</div>
+        <div style="padding:12px 18px;border-top:1px solid var(--content-border,rgba(0,0,0,.1));display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <select id="ocrTarget" class="form-select form-select-sm" style="max-width:240px"><option value="">— 选择填入字段 —</option>${selHtml}</select>
           <button type="button" class="btn btn-sm btn-primary" onclick="ocrFillField()"><i class="bi bi-box-arrow-in-down"></i> 填入</button>
           <button type="button" class="btn btn-sm btn-outline-secondary" onclick="ocrCopyText()"><i class="bi bi-clipboard"></i> 复制全文</button>
-          <span class="text-muted small ms-auto">${text.length} 字</span>
+          <span class="small ms-auto" style="color:var(--content-muted,#64748b)">${text.length} 字</span>
         </div>
       </div>`;
+    // 点遮罩空白处关闭（点弹窗内部已被 stopPropagation 拦住）
+    div.addEventListener('click', () => div.remove());
     document.body.appendChild(div);
   }
 
@@ -297,7 +300,10 @@
     const name = document.getElementById('ocrTarget').value;
     if (!name) { toast('请先选择要填入的字段', 'danger'); return; }
     const el = document.querySelector('#caseForm [name="' + name + '"]');
-    const text = document.getElementById('ocrText').textContent;
+    // 文字区可被用户手动编辑/选中：优先取用户手动选中的部分，否则取全文
+    const box = document.getElementById('ocrText');
+    const sel = window.getSelection && String(window.getSelection());
+    const text = (sel && box.contains(window.getSelection().anchorNode)) ? sel : box.textContent;
     if (!el) { toast('字段不存在', 'danger'); return; }
     if (el.tagName.toLowerCase() === 'select') {
       const opt = Array.from(el.options).find(o => o.value === text || o.text === text);
@@ -313,7 +319,9 @@
   }
 
   function ocrCopyText() {
-    const text = document.getElementById('ocrText').textContent;
+    const box = document.getElementById('ocrText');
+    const sel = window.getSelection && String(window.getSelection());
+    const text = (sel && box.contains(window.getSelection().anchorNode)) ? sel : box.textContent;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(() => toast('已复制到剪贴板', 'success')).catch(() => toast('复制失败，请手动选择文本复制', 'danger'));
     } else {
