@@ -32,6 +32,8 @@ services:
       BACKUP_DIR: /app/backups
       PORT: 3000
       TZ: Asia/Shanghai
+      # 发票 OCR 并发数（默认 min(4, CPU核数)，每个并发占 1 核；机器空闲可调大到 6-8 提速）
+      # INVOICE_CONCURRENCY: 6
     ports:
       - "${APP_PORT:-3000}:3000"
     volumes:

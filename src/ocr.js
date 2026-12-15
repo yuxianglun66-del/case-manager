@@ -3,6 +3,7 @@
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
@@ -12,6 +13,13 @@ const { getUploadDir } = require('./paths');
 const OCR_MAX_MB = parseInt(process.env.OCR_MAX_MB || '15', 10);
 const OCR_MAX_PAGES = 5; // 扫描 PDF 最多识别前 5 页，防超时
 const OCR_ALLOWED_EXT = ['.jpg', '.jpeg', '.png', '.bmp', '.webp', '.gif', '.pdf'];
+/* 发票识别并发数：默认 = min(4, CPU 核数)，可用 INVOICE_CONCURRENCY 环境变量调整。
+   每个 tesseract 进程限单线程（OMP_THREAD_LIMIT=1）避免多线程互抢核，
+   总占用 = 并发数 × 1 核，比串行多线程模式快数倍。 */
+const OCR_CONCURRENCY = Math.max(1, Math.min(
+  parseInt(process.env.INVOICE_CONCURRENCY || '0', 10) || Math.min(4, os.cpus().length),
+  8
+));
 
 // 临时存放目录（识别完即删，不进案件附件库）
 function ocrTmpDir() {
@@ -40,9 +48,13 @@ const ocrUpload = multer({
   },
 });
 
-// 带 timeout 的命令执行
+// 带 timeout 的命令执行（tesseract 限单线程：多张并发时每进程 1 核，避免线程互抢反而变慢）
 async function run(cmd, args, timeoutMs) {
-  return execFileP(cmd, args, { timeout: timeoutMs || 120000, maxBuffer: 20 * 1024 * 1024 });
+  return execFileP(cmd, args, {
+    timeout: timeoutMs || 120000,
+    maxBuffer: 20 * 1024 * 1024,
+    env: { ...process.env, OMP_THREAD_LIMIT: '1' },
+  });
 }
 
 // 文字版 PDF：pdftotext 直接抽文字层
@@ -53,7 +65,7 @@ async function pdfTextLayer(pdfPath) {
   } catch (e) { return ''; }
 }
 
-// 扫描 PDF：pdftoppm 转图（前 N 页）→ tesseract 逐页识别
+// 扫描 PDF：pdftoppm 转图（前 N 页）→ 一次 tesseract 调用识别全部页（文件列表模式，模型只加载一次）
 async function ocrScannedPdf(pdfPath) {
   const prefix = path.join(ocrTmpDir(), `pg-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`);
   try {
@@ -61,18 +73,18 @@ async function ocrScannedPdf(pdfPath) {
     const pages = fs.readdirSync(ocrTmpDir())
       .filter(f => f.startsWith(path.basename(prefix)) && f.endsWith('.png'))
       .sort();
-    const out = [];
-    for (const pg of pages) {
-      const pgPath = path.join(ocrTmpDir(), pg);
-      try {
-        const { stdout } = await run('tesseract', [pgPath, 'stdout', '-l', 'chi_sim+eng'], 120000);
-        if (stdout && stdout.trim()) out.push(stdout.trim());
-      } catch (e) { /* 单页失败跳过 */ }
-      finally { try { fs.unlinkSync(pgPath); } catch {} }
-    }
-    return out.join('\n\n');
+    if (!pages.length) return '';
+    // tesseract 支持传入图片路径列表文件，一次识别全部（省去每页重新加载模型）
+    const listPath = prefix + '-list.txt';
+    fs.writeFileSync(listPath, pages.map(pg => path.join(ocrTmpDir(), pg)).join('\n'));
+    try {
+      const { stdout } = await run('tesseract', [listPath, 'stdout', '-l', 'chi_sim+eng'], 120000 * pages.length);
+      return (stdout || '').trim();
+    } finally { try { fs.unlinkSync(listPath); } catch {} }
   } catch (e) {
     throw new Error('PDF 转换失败，请确认文件为有效 PDF');
+  } finally {
+    for (const pg of pages) { try { fs.unlinkSync(path.join(ocrTmpDir(), pg)); } catch {} }
   }
 }
 
@@ -98,12 +110,24 @@ async function extractText(filePath, ext) {
 const { extractInvoice } = require('./invoice');
 const { pool } = require('./db');
 
-/* 串行识别队列：防止多张发票同时 OCR 打爆 CPU */
-let invoiceQueue = Promise.resolve();
+/* 并发识别池：N 个 worker 同时消费一个共享队列（替代旧串行链），
+   N 默认 min(4, CPU核数)（OCR_CONCURRENCY）。发票识别为 CPU 密集，
+   每进程已限单线程，N 个并发 = 用满 N 核。 */
+const invoiceQueue = [];
+let activeWorkers = 0;
+function pumpInvoiceQueue() {
+  while (activeWorkers < OCR_CONCURRENCY && invoiceQueue.length) {
+    const fn = invoiceQueue.shift();
+    activeWorkers++;
+    Promise.resolve()
+      .then(fn)
+      .catch(err => console.error('[INVOICE] task failed:', err.message))
+      .finally(() => { activeWorkers--; pumpInvoiceQueue(); });
+  }
+}
 function enqueueInvoiceTask(fn) {
-  invoiceQueue = invoiceQueue.then(fn).catch(err => {
-    console.error('[INVOICE] task failed:', err.message);
-  });
+  invoiceQueue.push(fn);
+  pumpInvoiceQueue();
 }
 
 /* 附件是否值得识别（仅图片和 PDF；发票多为这两种） */
@@ -147,4 +171,4 @@ async function recognizeInvoiceAttachment(att) {
   return rows[0] || null;
 }
 
-module.exports = { ocrUpload, extractText, recognizeInvoiceAttachment, enqueueInvoiceTask, isRecognizableMime, OCR_MAX_MB, OCR_MAX_PAGES, OCR_ALLOWED_EXT };
+module.exports = { ocrUpload, extractText, recognizeInvoiceAttachment, enqueueInvoiceTask, isRecognizableMime, OCR_MAX_MB, OCR_MAX_PAGES, OCR_ALLOWED_EXT, OCR_CONCURRENCY };
