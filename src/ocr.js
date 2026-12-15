@@ -153,18 +153,18 @@ async function recognizeInvoiceAttachment(att) {
     if (inv.invoice_no || inv.invoice_amount != null || inv.invoice_date) {
       await pool.query(
         `UPDATE attachments SET invoice_no = $2, invoice_amount = $3, invoice_date = $4,
-           invoice_status = 'done', invoice_error = NULL, updated_at = now() WHERE id = $1`,
+           invoice_status = 'done', invoice_error = NULL WHERE id = $1`,
         [att.id, inv.invoice_no, inv.invoice_amount, inv.invoice_date]
       );
     } else {
       await pool.query(
-        `UPDATE attachments SET invoice_status = 'none', invoice_error = '未识别出发票信息', updated_at = now() WHERE id = $1`,
+        `UPDATE attachments SET invoice_status = 'none', invoice_error = '未识别出发票信息' WHERE id = $1`,
         [att.id]
       );
     }
   } catch (e) {
     await pool.query(
-      `UPDATE attachments SET invoice_status = 'failed', invoice_error = $2, updated_at = now() WHERE id = $1`,
+      `UPDATE attachments SET invoice_status = 'failed', invoice_error = $2 WHERE id = $1`,
       [att.id, String(e.message || e).slice(0, 500)]
     );
   }
