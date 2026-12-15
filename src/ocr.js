@@ -3,7 +3,6 @@
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const os = require('os');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
@@ -13,11 +12,13 @@ const { getUploadDir } = require('./paths');
 const OCR_MAX_MB = parseInt(process.env.OCR_MAX_MB || '15', 10);
 const OCR_MAX_PAGES = 5; // 扫描 PDF 最多识别前 5 页，防超时
 const OCR_ALLOWED_EXT = ['.jpg', '.jpeg', '.png', '.bmp', '.webp', '.gif', '.pdf'];
-/* 发票识别并发数：默认 = min(4, CPU 核数)，可用 INVOICE_CONCURRENCY 环境变量调整。
+/* 发票识别并发数：默认 2，可用 INVOICE_CONCURRENCY 环境变量调整（上限 8）。
    每个 tesseract 进程限单线程（OMP_THREAD_LIMIT=1）避免多线程互抢核，
-   总占用 = 并发数 × 1 核，比串行多线程模式快数倍。 */
+   但单进程识别高峰仍可占 0.5-1GB 内存 —— 并发过高会被 OOM 杀掉 node
+   （容器重启 → pending 恢复重入队 → 再 OOM，永远卡「识别中」）。
+   小内存服务器保持 2，内存充裕（≥8G）可设 4-8。 */
 const OCR_CONCURRENCY = Math.max(1, Math.min(
-  parseInt(process.env.INVOICE_CONCURRENCY || '0', 10) || Math.min(4, os.cpus().length),
+  parseInt(process.env.INVOICE_CONCURRENCY || '2', 10) || 2,
   8
 ));
 

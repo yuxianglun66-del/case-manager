@@ -32,8 +32,9 @@ services:
       BACKUP_DIR: /app/backups
       PORT: 3000
       TZ: Asia/Shanghai
-      # 发票 OCR 并发数（默认 min(4, CPU核数)，每个并发占 1 核；机器空闲可调大到 6-8 提速）
-      # INVOICE_CONCURRENCY: 6
+      # 发票 OCR 并发数：默认 2（每个 tesseract 高峰可占 0.5-1GB 内存，小内存服务器 4 并发会被 OOM
+      # 杀掉 node → 容器重启循环 → 附件永远卡在「识别中」）。内存充裕（≥8G）可在 .env 设 4-8 提速
+      INVOICE_CONCURRENCY: ${INVOICE_CONCURRENCY:-2}
     ports:
       - "${APP_PORT:-3000}:3000"
     volumes:
