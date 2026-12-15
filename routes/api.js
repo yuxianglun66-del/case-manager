@@ -896,7 +896,7 @@ router.get('/cases/:id/fees/:fid/file', requirePermission('cases.view'), needCas
 });
 
 /* ---------- 附件上传 ---------- */
-router.post('/cases/:id/attachments', requirePermission('attachments.manage'), needCase, upload.array('files', 10), validateUploadedFiles, async (req, res, next) => {
+router.post('/cases/:id/attachments', requirePermission('attachments.manage'), needCase, upload.array('files'), validateUploadedFiles, async (req, res, next) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
