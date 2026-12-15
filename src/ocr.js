@@ -85,7 +85,7 @@ async function ocrScannedPdf(pdfPath) {
   } catch (e) {
     throw new Error('PDF 转换失败，请确认文件为有效 PDF');
   } finally {
-    for (const pg of pages) { try { fs.unlinkSync(path.join(ocrTmpDir(), pg)); } catch {} }
+    if (typeof pages !== 'undefined') for (const pg of pages) { try { fs.unlinkSync(path.join(ocrTmpDir(), pg)); } catch {} }
   }
 }
 
