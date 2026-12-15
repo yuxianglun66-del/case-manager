@@ -352,6 +352,15 @@ CREATE TABLE IF NOT EXISTS fee_types (
 
 -- 费用付款方：case_fees 未区分当事人支付/员工垫付。旧行默认 'client'（当事人支付，不扣减）
 ALTER TABLE case_fees ADD COLUMN IF NOT EXISTS paid_by VARCHAR(16) NOT NULL DEFAULT 'client';
+
+-- 附件发票识别：上传图片/PDF 后后台 OCR 提取发票要素，本案内按发票号查重
+-- invoice_status: NULL=不适用(docx等) / pending=识别中 / done=已识别 / none=未识别出发票 / failed=识别出错
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS invoice_no VARCHAR(32);
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS invoice_amount NUMERIC(12,2);
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS invoice_date DATE;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS invoice_status VARCHAR(12);
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS invoice_error TEXT;
+CREATE INDEX IF NOT EXISTS idx_attachments_invoice_no ON attachments(case_id, invoice_no) WHERE invoice_no IS NOT NULL;
 `;
 
 const SEED_TYPES = [

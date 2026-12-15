@@ -6,7 +6,7 @@ const { pool } = require('../src/db');
 const { requireLogin, requirePermission, canViewCase } = require('../src/auth');
 const { hasPermission, BUILTIN_ROLES, roleExists, createRole, updateRole, deleteRole, getRoleLabel } = require('../src/permissions');
 const { upload, feeUpload, libraryUpload, validateUploadedFiles, contentTypeFor, isInlineSafe, getCaseForPermission, generateCaseNo, caseFolder } = require('../src/util');
-const { ocrUpload, extractText } = require('../src/ocr');
+const { ocrUpload, extractText, recognizeInvoiceAttachment, enqueueInvoiceTask, isRecognizableMime } = require('../src/ocr');
 const { convertOfficeToPdf, convertOfficeToPdfCached } = require('../src/convert');
 const { embedCjkFont, stampTextFields } = require('../src/pdf-utils');
 
@@ -908,7 +908,6 @@ router.post('/cases/:id/attachments', requirePermission('attachments.manage'), n
     const list = [];
     for (const f of files) {
       const fixedName = Buffer.from(f.originalname, 'latin1').toString('utf8');
-      // 兜底：若客户端未提供准确 mime，则按扩展名推断
       let mime = f.mimetype || 'application/octet-stream';
       if (mime === 'application/octet-stream') {
         const ext = path.extname(f.originalname).toLowerCase();
@@ -929,7 +928,7 @@ router.post('/cases/:id/attachments', requirePermission('attachments.manage'), n
          VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
         [req.caseRow.id, fixedName, caseFolder(req.caseRow) + '/' + f.filename, mime, f.size, user.id, remark || null]
       );
-      list.push({ id: ins.rows[0].id, original_name: fixedName, remark });
+      list.push({ id: ins.rows[0].id, original_name: fixedName, remark, stored: caseFolder(req.caseRow) + '/' + f.filename, mime });
     }
     await addHistory(client, req.caseRow.id, 'attachment', user.id, { note: `上传附件 ${files.length} 个` });
     await client.query('COMMIT');
@@ -950,6 +949,12 @@ router.post('/cases/:id/attachments', requirePermission('attachments.manage'), n
       } catch (e) { /* ignore */ }
     }
     await audit(req, '上传附件', { entity_type: 'case', entity_id: req.caseRow.id, detail: '案号 ' + req.caseRow.case_no + '「' + req.caseRow.title + '」上传 ' + files.length + ' 个附件' + (remark ? '（备注：' + remark + '）' : '') });
+    // 后台发票识别：仅图片/PDF 入队，串行执行不阻塞响应
+    for (const item of list) {
+      if (isRecognizableMime(item.mime)) {
+        enqueueInvoiceTask(() => recognizeInvoiceAttachment({ id: item.id, stored_name: item.stored, mime_type: item.mime }));
+      }
+    }
     if (req.caseRow.assignee_id) {
       pushEvent('new_attachment', req.caseRow.assignee_id, '📎 案件 ' + req.caseRow.case_no + '「' + req.caseRow.title + '」上传了 ' + files.length + ' 个附件' + (remark ? '（' + remark + '）' : '') + '\n\n👤 操作人：' + req.session.user.username + '\n⏰ 时间：' + fmtDateTime(new Date()), { link: '/cases/' + req.caseRow.id });
     }
@@ -998,9 +1003,15 @@ router.post('/attachments/:id/replace', requirePermission('attachments.manage'),
       mime = mimeMap[ext] || 'application/octet-stream';
     }
     await pool.query(
-      `UPDATE attachments SET original_name=$1, stored_name=$2, mime_type=$3, size=$4 WHERE id=$5`,
+      `UPDATE attachments SET original_name=$1, stored_name=$2, mime_type=$3, size=$4,
+         invoice_no=NULL, invoice_amount=NULL, invoice_date=NULL, invoice_status=NULL, invoice_error=NULL
+       WHERE id=$5`,
       [Buffer.from(req.file.originalname, 'latin1').toString('utf8'), newRel, mime, req.file.size, id]
     );
+    // 替换后重新排队发票识别
+    if (isRecognizableMime(mime)) {
+      enqueueInvoiceTask(() => recognizeInvoiceAttachment({ id, stored_name: newRel, mime_type: mime }));
+    }
     await pool.query(
       `INSERT INTO case_history (case_id, action, note, operator_id) VALUES ($1,'attachment',$2,$3)`,
       [att.case_id, '替换附件', req.session.user.id]
@@ -1033,6 +1044,45 @@ router.post('/attachments/:id/delete', requirePermission('attachments.manage'), 
     const cachePath = fp + '.preview.pdf';
     if (fs.existsSync(cachePath)) fs.unlinkSync(cachePath);
     await audit(req, '删除附件', { entity_type: 'attachment', entity_id: id, detail: '附件「' + att.original_name + '」' });
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+/* ---------- 发票识别：手动重新识别 / 修正 ---------- */
+// 重新识别（异步排队，前端轮询附件列表或刷新查看结果）
+router.post('/attachments/:id/recognize', requirePermission('attachments.manage'), async (req, res, next) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const att = (await pool.query(`SELECT * FROM attachments WHERE id = $1`, [id])).rows[0];
+    if (!att) return res.status(404).json({ error: '附件不存在' });
+    const caseRow = await getCaseForPermission({ params: { id: att.case_id } });
+    if (!caseRow || !canViewCase(req.session.user, caseRow)) return res.status(403).json({ error: '无权操作' });
+    if (!isRecognizableMime(att.mime_type)) return res.status(400).json({ error: '仅图片和 PDF 支持发票识别' });
+    enqueueInvoiceTask(() => recognizeInvoiceAttachment(att));
+    await audit(req, '重新识别发票', { entity_type: 'attachment', entity_id: id, detail: '附件「' + att.original_name + '」' });
+    res.json({ ok: true, queued: true });
+  } catch (e) { next(e); }
+});
+
+// 手动修正发票信息
+router.post('/attachments/:id/invoice', requirePermission('attachments.manage'), async (req, res, next) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const att = (await pool.query(`SELECT * FROM attachments WHERE id = $1`, [id])).rows[0];
+    if (!att) return res.status(404).json({ error: '附件不存在' });
+    const caseRow = await getCaseForPermission({ params: { id: att.case_id } });
+    if (!caseRow || !canViewCase(req.session.user, caseRow)) return res.status(403).json({ error: '无权操作' });
+    const no = (req.body.invoice_no || '').trim() || null;
+    const amount = (req.body.invoice_amount === '' || req.body.invoice_amount == null) ? null : Number(req.body.invoice_amount);
+    const date = (req.body.invoice_date || '').trim() || null;
+    if (no && String(no).length > 32) return res.status(400).json({ error: '发票号过长' });
+    if (amount != null && (!isFinite(amount) || amount < 0)) return res.status(400).json({ error: '金额格式不正确' });
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: '日期格式应为 YYYY-MM-DD' });
+    await pool.query(
+      `UPDATE attachments SET invoice_no=$2, invoice_amount=$3, invoice_date=$4, invoice_status=CASE WHEN $2::text IS NULL AND $3::numeric IS NULL AND $4::date IS NULL THEN 'none' ELSE 'done' END, invoice_error=NULL, updated_at=now() WHERE id=$1`,
+      [id, no, amount, date]
+    );
+    await audit(req, '修正发票信息', { entity_type: 'attachment', entity_id: id, detail: '附件「' + att.original_name + '」发票号 ' + (no || '（空）') });
     res.json({ ok: true });
   } catch (e) { next(e); }
 });

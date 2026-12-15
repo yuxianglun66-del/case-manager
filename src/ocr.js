@@ -94,4 +94,57 @@ async function extractText(filePath, ext) {
   return { text: await ocrImage(filePath), pages: 1, ocr: true };
 }
 
-module.exports = { ocrUpload, extractText, OCR_MAX_MB, OCR_MAX_PAGES, OCR_ALLOWED_EXT };
+// ============ 发票识别（附件后排队任务）============
+const { extractInvoice } = require('./invoice');
+const { pool } = require('./db');
+
+/* 串行识别队列：防止多张发票同时 OCR 打爆 CPU */
+let invoiceQueue = Promise.resolve();
+function enqueueInvoiceTask(fn) {
+  invoiceQueue = invoiceQueue.then(fn).catch(err => {
+    console.error('[INVOICE] task failed:', err.message);
+  });
+}
+
+/* 附件是否值得识别（仅图片和 PDF；发票多为这两种） */
+function isRecognizableMime(mime) {
+  return !!mime && (/^image\//.test(mime) || mime === 'application/pdf');
+}
+
+/* 识别单个附件并写库；返回更新后的行（或 null=不可识别） */
+async function recognizeInvoiceAttachment(att) {
+  if (!isRecognizableMime(att.mime_type)) return null;
+  const ext = path.extname(att.stored_name || '').toLowerCase();
+  // stored_name 是相对 uploads 的相对路径（含案件子目录）
+  const abs = path.join(getUploadDir(), att.stored_name);
+  await pool.query(
+    `UPDATE attachments SET invoice_status = 'pending', invoice_error = NULL WHERE id = $1`,
+    [att.id]
+  );
+  try {
+    if (!fs.existsSync(abs)) throw new Error('附件文件不存在');
+    const { text } = await extractText(abs, ext || '.pdf');
+    const inv = extractInvoice(text || '');
+    if (inv.invoice_no || inv.invoice_amount != null || inv.invoice_date) {
+      await pool.query(
+        `UPDATE attachments SET invoice_no = $2, invoice_amount = $3, invoice_date = $4,
+           invoice_status = 'done', invoice_error = NULL, updated_at = now() WHERE id = $1`,
+        [att.id, inv.invoice_no, inv.invoice_amount, inv.invoice_date]
+      );
+    } else {
+      await pool.query(
+        `UPDATE attachments SET invoice_status = 'none', invoice_error = '未识别出发票信息', updated_at = now() WHERE id = $1`,
+        [att.id]
+      );
+    }
+  } catch (e) {
+    await pool.query(
+      `UPDATE attachments SET invoice_status = 'failed', invoice_error = $2, updated_at = now() WHERE id = $1`,
+      [att.id, String(e.message || e).slice(0, 500)]
+    );
+  }
+  const { rows } = await pool.query(`SELECT * FROM attachments WHERE id = $1`, [att.id]);
+  return rows[0] || null;
+}
+
+module.exports = { ocrUpload, extractText, recognizeInvoiceAttachment, enqueueInvoiceTask, isRecognizableMime, OCR_MAX_MB, OCR_MAX_PAGES, OCR_ALLOWED_EXT };

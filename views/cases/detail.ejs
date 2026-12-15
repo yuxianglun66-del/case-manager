@@ -14,6 +14,28 @@
     attGroups[k].push(a);
     if (isImg(a)) imgList.push({ id: a.id, name: a.original_name });
   }
+  /* 发票统计：done 状态、本案内发票号查重 */
+  const invAtts = attachments.filter(a => a.invoice_status === 'done' && (a.invoice_no || a.invoice_amount != null));
+  const invNoCount = {};
+  for (const a of invAtts) { if (a.invoice_no) invNoCount[a.invoice_no] = (invNoCount[a.invoice_no] || 0) + 1; }
+  const invDupNos = new Set(Object.keys(invNoCount).filter(no => invNoCount[no] > 1));
+  const invSum = invAtts.reduce((s, a) => s + (a.invoice_amount != null ? Number(a.invoice_amount) : 0), 0);
+  const invDupCount = invAtts.filter(a => a.invoice_no && invDupNos.has(a.invoice_no)).length;
+  const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&'+'amp;','<':'&'+'lt;','>':'&'+'gt;','"':'&'+'quot;',"'":'&#39;'}[c]));
+  /* 行内发票徽标 HTML（图片/非图片通用） */
+  const invBadge = (a) => {
+    if (a.invoice_status === 'pending') return '<span class="badge rounded-pill text-bg-secondary inv-badge" title="识别中…"><i class="bi bi-hourglass-split"></i> 识别中</span>';
+    if (a.invoice_status === 'none') return '<span class="badge rounded-pill inv-badge" style="background:rgba(108,117,125,.15);color:inherit" title="未识别出发票信息">非发票?</span>';
+    if (a.invoice_status === 'failed') return '<span class="badge rounded-pill text-bg-warning inv-badge" title="' + escHtml(a.invoice_error || '识别失败') + '">识别失败</span>';
+    if (a.invoice_status !== 'done') return '';
+    const dup = a.invoice_no && invDupNos.has(a.invoice_no);
+    const label = (a.invoice_no || '号码?') + (a.invoice_amount != null ? ' · ¥' + Number(a.invoice_amount).toFixed(2) : '');
+    if (dup) {
+      const others = invAtts.filter(x => x.invoice_no === a.invoice_no && x.id !== a.id).map(x => x.original_name).join('、');
+      return '<span class="badge rounded-pill text-bg-danger inv-badge" style="cursor:pointer" onclick="invEdit(' + a.id + ')" title="疑似重复！本案内同号：' + escHtml(others) + '（点击修正）"><i class="bi bi-exclamation-triangle"></i> ' + escHtml(label) + '</span>';
+    }
+    return '<span class="badge rounded-pill inv-badge" style="background:rgba(13,148,136,.12);color:inherit;cursor:pointer" onclick="invEdit(' + a.id + ')" title="点击修正发票信息">' + escHtml(label) + '</span>';
+  };
 %>
 <div class="page-head">
   <div>
@@ -363,6 +385,10 @@
       .att-thumbs { display:grid; grid-template-columns:repeat(auto-fill,minmax(88px,1fr)); gap:8px; margin-bottom:10px; }
       .att-thumb { position:relative; display:block; aspect-ratio:1/1; border-radius:8px; overflow:hidden; border:1px solid rgba(59,130,246,.2); background:#0f172a; }
       .att-thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+      /* 发票徽标（缩略图下方独立一行 + 文件行内嵌） */
+      .inv-badge { font-size:.68rem; vertical-align:middle; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      .att-thumbs .inv-badge { display:inline-block; max-width:100%; }
+      .att-thumbs > .inv-badge { align-self:center; }
       .lb-action { color:#e2e8f0; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.15); border-radius:8px; padding:5px 12px; font-size:.85rem; text-decoration:none; }
       .lb-action:hover { background:rgba(255,255,255,.18); color:#fff; }
       .lb-action.danger { color:#fca5a5; border-color:rgba(248,113,113,.4); }
@@ -391,6 +417,20 @@
         <% } %>
       </div>
       <div class="card-body">
+        <% if (invAtts.length) { %>
+        <div id="invSummary" class="d-flex flex-wrap gap-2 align-items-center mb-3 p-2 rounded" style="background:var(--theme-surface-elevated, rgba(59,130,246,.06)); border:1px solid var(--content-border, rgba(0,0,0,.08));">
+          <span class="fw-semibold"><i class="bi bi-receipt"></i> 发票统计</span>
+          <span class="badge rounded-pill text-bg-primary">识别 <%= invAtts.length %> 张</span>
+          <span class="badge rounded-pill text-bg-success">价税合计 ¥<%= invSum.toFixed(2) %></span>
+          <% if (invDupCount) { %>
+          <span class="badge rounded-pill text-bg-danger"><i class="bi bi-exclamation-triangle"></i> 重复 <%= invDupCount %> 张</span>
+          <% } %>
+          <% if (attachments.some(a => a.invoice_status === 'pending')) { %>
+          <span class="badge rounded-pill text-bg-secondary"><i class="bi bi-hourglass-split"></i> 识别中…</span>
+          <% } %>
+          <span class="text-muted small ms-auto">点击每行徽标可修正；重复发票号已在行内标红</span>
+        </div>
+        <% } %>
         <div class="mb-3">
           <% if (can('attachments.manage')) { %>
           <div id="pwaPickHint" class="small text-warning-emphasis d-none mb-1">
@@ -422,6 +462,7 @@
                   <a class="att-thumb" href="javascript:void(0)" onclick="lbOpen(<%= imgList.findIndex(x => x.id === gi.id) %>)" title="<%= gi.original_name.replace(/["'<>]/g, '') %>">
                     <img src="/api/attachments/<%= gi.id %>/file" loading="lazy" decoding="async" alt="">
                   </a>
+                  <%- invBadge(gi) %>
                   <% }) %>
                 </div>
                 <% } %>
@@ -432,12 +473,16 @@
                     <a href="/api/attachments/<%= a.id %>/preview" target="_blank" class="text-decoration-none fw-semibold"><%= a.original_name %></a>
                     <div class="text-muted small">
                       <i class="bi bi-database"></i> <%= (a.size / 1024).toFixed(1) %> KB · <i class="bi bi-person"></i> <%= a.uploader_name || '' %> · <i class="bi bi-clock"></i> <%= fmtDateTime(a.created_at) %>
+                      <%- invBadge(a) %>
                     </div>
                   </div>
                   <div class="d-flex gap-1 flex-shrink-0">
                     <a href="/api/attachments/<%= a.id %>/preview" target="_blank" class="btn btn-ico btn-light" title="预览"><i class="bi bi-eye"></i></a>
                     <a href="/api/attachments/<%= a.id %>/download" class="btn btn-ico btn-light" title="下载"><i class="bi bi-download"></i></a>
                     <% if (can('attachments.manage')) { %>
+                    <% if (String(a.mime_type) === 'application/pdf' || /^image\//.test(String(a.mime_type))) { %>
+                    <button class="btn btn-ico btn-light" title="重新识别发票" onclick="invRecognize(<%= a.id %>)"><i class="bi bi-receipt"></i></button>
+                    <% } %>
                     <button class="btn btn-ico btn-light" title="替换文件" onclick="replaceFile(<%= a.id %>, '<%= a.original_name.replace(/[\\'\"<>]/g, '') %>')"><i class="bi bi-arrow-repeat"></i></button>
                     <button class="btn btn-ico btn-outline-danger" title="删除" onclick="delFile(<%= a.id %>)"><i class="bi bi-trash"></i></button>
                     <% } %>
@@ -449,6 +494,38 @@
             <% gIdx++; %>
             <% } %>
           <% } %>
+        </div>
+      </div>
+    </div>
+
+    <!-- 发票修正弹窗 -->
+    <div class="modal fade" id="invModal" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-sm modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h6 class="modal-title"><i class="bi bi-receipt"></i> 修正发票信息</h6>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+          </div>
+          <div class="modal-body">
+            <div id="invF_name" class="text-muted small text-truncate mb-2"></div>
+            <input type="hidden" id="invAttId">
+            <div class="mb-2">
+              <label class="form-label small mb-1">发票号码</label>
+              <input type="text" class="form-control form-control-sm" id="invF_no" placeholder="发票号码（清空=清除）">
+            </div>
+            <div class="mb-2">
+              <label class="form-label small mb-1">价税合计（元）</label>
+              <input type="number" step="0.01" min="0" class="form-control form-control-sm" id="invF_amount" placeholder="金额（清空=清除）">
+            </div>
+            <div>
+              <label class="form-label small mb-1">开票日期</label>
+              <input type="date" class="form-control form-control-sm" id="invF_date">
+            </div>
+          </div>
+          <div class="modal-footer py-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+            <button type="button" class="btn btn-sm btn-primary" id="invSave">保存</button>
+          </div>
         </div>
       </div>
     </div>
@@ -679,6 +756,8 @@
   const getAppUrl = () => window.location.origin;
   function fmtDT(v) { if (!v) return ''; const d = new Date(v); if (isNaN(d.getTime())) return ''; const p = n => n < 10 ? '0' + n : n; return d.getFullYear() + '年' + (d.getMonth()+1) + '月' + d.getDate() + '日 ' + p(d.getHours()) + ':' + p(d.getMinutes()); }
   let replaceTarget = null;
+  /* 附件发票信息索引（invEdit 用） */
+  window.__ATT__ = {<% for (const a of attachments) { %><%= a.id %>: { original_name: <%- JSON.stringify(a.original_name) %>, invoice_no: <%- JSON.stringify(a.invoice_no || null) %>, invoice_amount: <%- a.invoice_amount != null ? JSON.stringify(Number(a.invoice_amount)) : 'null' %>, invoice_date: <%- JSON.stringify(a.invoice_date || null) %> },<% } %>};
 
   document.getElementById('uploadForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -783,6 +862,43 @@
       setTimeout(() => location.reload(), 300);
     } catch (err) { toast(err.message, 'danger'); }
   }
+
+  /* ---- 发票：重新识别 + 手动修正 ---- */
+  async function invRecognize(id) {
+    try {
+      await postJSON('/api/attachments/' + id + '/recognize', {});
+      toast('已加入识别队列，稍后刷新查看结果', 'success');
+      setTimeout(() => location.reload(), 800);
+    } catch (err) { toast(err.message, 'danger'); }
+  }
+
+  function invEdit(id) {
+    const a = window.__ATT__ ? window.__ATT__[id] : null;
+    if (!a) return;
+    document.getElementById('invAttId').value = id;
+    document.getElementById('invF_no').value = a.invoice_no || '';
+    document.getElementById('invF_amount').value = a.invoice_amount != null ? a.invoice_amount : '';
+    document.getElementById('invF_date').value = a.invoice_date || '';
+    document.getElementById('invF_name').textContent = a.original_name;
+    new bootstrap.Modal(document.getElementById('invModal')).show();
+  }
+
+  document.getElementById('invSave').addEventListener('click', async () => {
+    const id = document.getElementById('invAttId').value;
+    const btn = document.getElementById('invSave');
+    btn.disabled = true;
+    try {
+      await postJSON('/api/attachments/' + id + '/invoice', {
+        invoice_no: document.getElementById('invF_no').value.trim(),
+        invoice_amount: document.getElementById('invF_amount').value,
+        invoice_date: document.getElementById('invF_date').value,
+      });
+      bootstrap.Modal.getInstance(document.getElementById('invModal')).hide();
+      toast('已保存', 'success');
+      setTimeout(() => location.reload(), 300);
+    } catch (err) { toast(err.message, 'danger'); }
+    btn.disabled = false;
+  });
 
   function replaceFile(id, name) {
     replaceTarget = id;
