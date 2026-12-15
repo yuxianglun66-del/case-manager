@@ -949,10 +949,13 @@ router.post('/cases/:id/attachments', requirePermission('attachments.manage'), n
       } catch (e) { /* ignore */ }
     }
     await audit(req, '上传附件', { entity_type: 'case', entity_id: req.caseRow.id, detail: '案号 ' + req.caseRow.case_no + '「' + req.caseRow.title + '」上传 ' + files.length + ' 个附件' + (remark ? '（备注：' + remark + '）' : '') });
-    // 后台发票识别：仅图片/PDF 入队，串行执行不阻塞响应
-    for (const item of list) {
-      if (isRecognizableMime(item.mime)) {
-        enqueueInvoiceTask(() => recognizeInvoiceAttachment({ id: item.id, stored_name: item.stored, mime_type: item.mime }));
+    // 后台发票识别：仅备注含「发票」的分组自动识别（病历等其他附件不扫描，避免大量无谓 OCR）；
+    // 其他分组的个别附件可用行内「重新识别」按钮手动补识
+    if (remark.includes('发票')) {
+      for (const item of list) {
+        if (isRecognizableMime(item.mime)) {
+          enqueueInvoiceTask(() => recognizeInvoiceAttachment({ id: item.id, stored_name: item.stored, mime_type: item.mime }));
+        }
       }
     }
     if (req.caseRow.assignee_id) {
@@ -1008,8 +1011,8 @@ router.post('/attachments/:id/replace', requirePermission('attachments.manage'),
        WHERE id=$5`,
       [Buffer.from(req.file.originalname, 'latin1').toString('utf8'), newRel, mime, req.file.size, id]
     );
-    // 替换后重新排队发票识别
-    if (isRecognizableMime(mime)) {
+    // 替换后重新排队发票识别（仅备注含「发票」的附件；其他分组不自动扫描）
+    if (isRecognizableMime(mime) && String(att.remark || '').includes('发票')) {
       enqueueInvoiceTask(() => recognizeInvoiceAttachment({ id, stored_name: newRel, mime_type: mime }));
     }
     await pool.query(

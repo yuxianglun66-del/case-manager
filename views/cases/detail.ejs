@@ -428,7 +428,7 @@
           <% if (attachments.some(a => a.invoice_status === 'pending')) { %>
           <span class="badge rounded-pill text-bg-secondary"><i class="bi bi-hourglass-split"></i> 识别中…</span>
           <% } %>
-          <span class="text-muted small ms-auto">点击每行徽标可修正；重复发票号已在行内标红</span>
+          <span class="text-muted small ms-auto">仅统计备注含「发票」的附件；点击每行徽标可修正</span>
         </div>
         <% } %>
         <div class="mb-3">
@@ -440,7 +440,7 @@
           <form id="uploadForm" class="d-flex gap-2 flex-wrap align-items-center">
             <button type="button" class="btn btn-outline-primary btn-sm" id="uploadPickBtn"><i class="bi bi-folder-plus"></i> 选择文件</button>
             <input type="file" name="files" id="uploadInput" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.bmp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z" style="display:none">
-            <input type="text" name="remark" id="uploadRemark" class="form-control" placeholder="备注（如：发票、病历、证明、认定书等）" style="max-width:260px">
+            <input type="text" name="remark" id="uploadRemark" class="form-control" placeholder="备注（备注含「发票」才自动识别统计，如：发票）" style="max-width:300px">
             <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-cloud-arrow-up"></i> 上传</button>
             <small class="text-muted">支持图片、Word、PDF、Excel、ZIP、RAR 等，单个不超过 <%= MAX_MB %>MB</small>
           </form>

@@ -330,6 +330,17 @@ async function start() {
   } catch (e) {
     console.error('[storage] 文件迁移失败:', e.message);
   }
+  // 发票识别队列在内存中，容器重启会丢失：把重启前卡在「识别中」的附件重新入队
+  try {
+    const { recognizeInvoiceAttachment, enqueueInvoiceTask } = require('./src/ocr');
+    const stuck = await pool.query(`SELECT id, stored_name, mime_type FROM attachments WHERE invoice_status = 'pending'`);
+    for (const att of stuck.rows) {
+      enqueueInvoiceTask(() => recognizeInvoiceAttachment(att));
+    }
+    if (stuck.rows.length) console.log(`[invoice] 已将重启前 ${stuck.rows.length} 个「识别中」附件重新入队`);
+  } catch (e) {
+    console.error('[invoice] 恢复 pending 任务失败:', e.message);
+  }
   const server = app.listen(PORT, () => {
     console.log(`[app] 案件管理系统已启动，端口 ${PORT} [${isProd ? '生产' : '开发'}模式]`);
   });
