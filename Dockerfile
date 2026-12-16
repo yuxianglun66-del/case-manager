@@ -1,6 +1,11 @@
-# 基础镜像说明：服务器 docker daemon 配置了镜像加速器（registry-mirrors），
-# 加速器限流(429)时 build 拉 ubuntu:22.04 元数据失败。
-# 处理：优先用本地已有镜像；或换 .doker.m.daocloud.io 等加速器；或 docker pull 直接重试。
+# 基础镜像说明：服务器 docker daemon 配置了镜像加速器（registry-mirrors）。
+# 加速器限流(429)时 build 拉 ubuntu:22.04 元数据失败，处理（任选）：
+#   1. docker pull ubuntu:22.04 多试几次（429 是临时限流）
+#   2. /etc/docker/daemon.json 配多个 mirror（见仓库 docs 或下方列表），systemctl restart docker
+#   3. 应急直连：docker pull docker.m.daocloud.io/library/ubuntu:22.04
+#      然后 docker tag docker.m.daocloud.io/library/ubuntu:22.04 ubuntu:22.04
+# 候选加速器：docker.1ms.run / docker.m.daocloud.io / docker.1panel.live /
+#            hub.rat.dev / docker.xuanyuan.me / dockerpull.org
 FROM ubuntu:22.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
