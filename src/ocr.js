@@ -150,16 +150,18 @@ async function recognizeInvoiceAttachment(att) {
     if (!fs.existsSync(abs)) throw new Error('附件文件不存在');
     const { text } = await extractText(abs, ext || '.pdf');
     const inv = extractInvoice(text || '');
+    // OCR 原文落库：供手动修正弹窗查看原文 + 一键重新提取（text 可能很大，裁剪到 20k 内）
+    const ocrText = String(text || '').slice(0, 20000);
     if (inv.invoice_no || inv.invoice_amount != null || inv.invoice_date) {
       await pool.query(
         `UPDATE attachments SET invoice_no = $2, invoice_amount = $3, invoice_date = $4,
-           invoice_status = 'done', invoice_error = NULL WHERE id = $1`,
-        [att.id, inv.invoice_no, inv.invoice_amount, inv.invoice_date]
+           invoice_status = 'done', invoice_error = NULL, invoice_ocr_text = $5 WHERE id = $1`,
+        [att.id, inv.invoice_no, inv.invoice_amount, inv.invoice_date, ocrText]
       );
     } else {
       await pool.query(
-        `UPDATE attachments SET invoice_status = 'none', invoice_error = '未识别出发票信息' WHERE id = $1`,
-        [att.id]
+        `UPDATE attachments SET invoice_status = 'none', invoice_error = '未识别出发票信息', invoice_ocr_text = $2 WHERE id = $1`,
+        [att.id, ocrText]
       );
     }
   } catch (e) {

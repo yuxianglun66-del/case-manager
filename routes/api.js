@@ -7,6 +7,7 @@ const { requireLogin, requirePermission, canViewCase } = require('../src/auth');
 const { hasPermission, BUILTIN_ROLES, roleExists, createRole, updateRole, deleteRole, getRoleLabel } = require('../src/permissions');
 const { upload, feeUpload, libraryUpload, validateUploadedFiles, contentTypeFor, isInlineSafe, getCaseForPermission, generateCaseNo, caseFolder } = require('../src/util');
 const { ocrUpload, extractText, recognizeInvoiceAttachment, enqueueInvoiceTask, isRecognizableMime } = require('../src/ocr');
+const { extractInvoice } = require('../src/invoice');
 const { convertOfficeToPdf, convertOfficeToPdfCached } = require('../src/convert');
 const { embedCjkFont, stampTextFields } = require('../src/pdf-utils');
 
@@ -1097,6 +1098,18 @@ router.post('/attachments/:id/invoice', requirePermission('attachments.manage'),
     );
     await audit(req, '修正发票信息', { entity_type: 'attachment', entity_id: id, detail: '附件「' + att.original_name + '」发票号 ' + (no || '（空）') });
     res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+// 一键重新提取：从附件已存的 OCR 原文重新解析发票要素（不写库，仅返回候选值供前端核对填入）
+router.post('/attachments/:id/extract', requirePermission('attachments.manage'), async (req, res, next) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const att = (await pool.query(`SELECT invoice_ocr_text FROM attachments WHERE id = $1`, [id])).rows[0];
+    if (!att) return res.status(404).json({ error: '附件不存在' });
+    if (!att.invoice_ocr_text) return res.json({ ok: true, extracted: null, has_text: false });
+    const inv = extractInvoice(att.invoice_ocr_text);
+    res.json({ ok: true, extracted: inv, has_text: true });
   } catch (e) { next(e); }
 });
 

@@ -14,18 +14,21 @@
     attGroups[k].push(a);
     if (isImg(a)) imgList.push({ id: a.id, name: a.original_name });
   }
-  /* 发票统计：done 状态、本案内查重（两层：发票号严格匹配 + 文件 SHA-256 指纹，后者不受 OCR 号码噪声影响） */
+  /* 发票统计与查重：两层互补查重
+     - 发票号严格比对（invDupNos）：覆盖「不同文件但同发票号」（扫描版+拍照版/同票拍多张）
+     - 文件 SHA-256 指纹（dupHashNos）：覆盖「同一文件重复上传」（不受 OCR 号码噪声影响，必中）
+     两层缺一不可：哈希挡不住「不同文件同票」，号码挡不住「同文件 OCR 认错号」。 */
   const invAtts = attachments.filter(a => a.invoice_status === 'done' && (a.invoice_no || a.invoice_amount != null));
-  const invNoCount = {};
-  for (const a of invAtts) { if (a.invoice_no) invNoCount[a.invoice_no] = (invNoCount[a.invoice_no] || 0) + 1; }
-  const invDupNos = new Set(Object.keys(invNoCount).filter(no => invNoCount[no] > 1));
-  /* 文件指纹查重：同一文件重复上传（含不同发票号 / 未识别），哈希相同即判定「疑似重复上传」 */
-  const hashCount = {};
-  for (const a of attachments) { if (a.file_hash) hashCount[a.file_hash] = (hashCount[a.file_hash] || 0) + 1; }
-  const dupHashNos = new Set(Object.keys(hashCount).filter(h => hashCount[h] > 1));
-  const invSum = invAtts.reduce((s, a) => s + (a.invoice_amount != null ? Number(a.invoice_amount) : 0), 0);
-  /* 有效发票 = 去除重复项（同发票号只算首张、同文件哈希只算首张），避免汇总金额/张数重复累计。
-     重复项仍由 invDupCount/行内红标单独提示，但不计入「识别 N 张」和「价税合计」。 */
+  const countBy = (list, keyOf) => { const c = {}; for (const x of list) { const k = keyOf(x); if (k) c[k] = (c[k] || 0) + 1; } return c; };
+  const dupSetOf = (c) => new Set(Object.keys(c).filter(k => c[k] > 1));
+  const invNoCount = countBy(invAtts, a => a.invoice_no);
+  const invDupNos = dupSetOf(invNoCount);
+  const hashCount = countBy(attachments, a => a.file_hash);
+  const dupHashNos = dupSetOf(hashCount);
+  /* 单附件是否判重（同号或同哈希）；重复项计入红标，但不参与金额/张数累计 */
+  const isDup = (a) => !!(a.invoice_no && invDupNos.has(a.invoice_no)) || !!(a.file_hash && dupHashNos.has(a.file_hash));
+  const invDupCount = attachments.filter(isDup).length;
+  /* 有效发票 = 去除重复项（同发票号只算首张、同文件哈希只算首张），用于「识别 N 张」与「价税合计」 */
   const seenKey = new Set();
   const invValid = invAtts.filter(a => {
     const k = (a.invoice_no && invDupNos.has(a.invoice_no)) ? 'no:' + a.invoice_no
@@ -35,7 +38,6 @@
     seenKey.add(k); return true; // 重复组首张保留
   });
   const invValidSum = invValid.reduce((s, a) => s + (a.invoice_amount != null ? Number(a.invoice_amount) : 0), 0);
-  const invDupCount = attachments.filter(a => (a.invoice_no && invDupNos.has(a.invoice_no)) || (a.file_hash && dupHashNos.has(a.file_hash))).length;
   const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&'+'amp;','<':'&'+'lt;','>':'&'+'gt;','"':'&'+'quot;',"'":'&#39;'}[c]));
   /* Date → 本地日期 YYYY-MM-DD（date input 只认该格式；toISOString 会受时区偏移影响差一天） */
   const invFmtDate = d => { if (!d) return null; const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
@@ -555,6 +557,13 @@
               <label class="form-label small mb-1">开票日期</label>
               <input type="date" class="form-control form-control-sm" id="invF_date">
             </div>
+            <div class="mt-2">
+              <button type="button" class="btn btn-sm btn-outline-secondary w-100" id="invExtractBtn"><i class="bi bi-magic"></i> 从 OCR 原文智能提取</button>
+            </div>
+            <div class="mt-2 d-none" id="invOcrWrap">
+              <label class="form-label small mb-1">OCR 原文（识别到的文字，可核对后手动填）</label>
+              <div class="border rounded p-2" style="max-height:140px;overflow:auto;font-size:.8rem;white-space:pre-wrap;word-break:break-word;background:var(--theme-surface-elevated,rgba(59,130,246,.05));color:var(--text-color,inherit)" id="invOcrText"></div>
+            </div>
           </div>
           <div class="modal-footer py-2">
             <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">取消</button>
@@ -791,7 +800,7 @@
   function fmtDT(v) { if (!v) return ''; const d = new Date(v); if (isNaN(d.getTime())) return ''; const p = n => n < 10 ? '0' + n : n; return d.getFullYear() + '年' + (d.getMonth()+1) + '月' + d.getDate() + '日 ' + p(d.getHours()) + ':' + p(d.getMinutes()); }
   let replaceTarget = null;
   /* 附件发票信息索引（invEdit 用） */
-  window.__ATT__ = {<% for (const a of attachments) { %><%= a.id %>: { original_name: <%- JSON.stringify(a.original_name) %>, invoice_no: <%- JSON.stringify(a.invoice_no || null) %>, invoice_amount: <%- a.invoice_amount != null ? JSON.stringify(Number(a.invoice_amount)) : 'null' %>, invoice_date: <%- a.invoice_date ? JSON.stringify(invFmtDate(a.invoice_date)) : 'null' %> },<% } %>};
+  window.__ATT__ = {<% for (const a of attachments) { %><%= a.id %>: { original_name: <%- JSON.stringify(a.original_name) %>, invoice_no: <%- JSON.stringify(a.invoice_no || null) %>, invoice_amount: <%- a.invoice_amount != null ? JSON.stringify(Number(a.invoice_amount)) : 'null' %>, invoice_date: <%- a.invoice_date ? JSON.stringify(invFmtDate(a.invoice_date)) : 'null' %>, invoice_ocr_text: <%- JSON.stringify((a.invoice_ocr_text || '').slice(0, 2000)) %> },<% } %>};
 
   document.getElementById('uploadForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -914,8 +923,32 @@
     document.getElementById('invF_amount').value = a.invoice_amount != null ? a.invoice_amount : '';
     document.getElementById('invF_date').value = a.invoice_date || '';
     document.getElementById('invF_name').textContent = a.original_name;
+    // OCR 原文折叠区：有原文才显示
+    const ocrEl = document.getElementById('invOcrWrap');
+    const ocrTxt = document.getElementById('invOcrText');
+    if (a.invoice_ocr_text) { ocrTxt.textContent = a.invoice_ocr_text; ocrEl.classList.remove('d-none'); }
+    else { ocrTxt.textContent = ''; ocrEl.classList.add('d-none'); }
     new bootstrap.Modal(document.getElementById('invModal')).show();
   }
+
+  /* 从 OCR 原文智能提取：调后端 extractInvoice 重新解析，把候选值填进弹窗（不写库，用户核对后保存） */
+  async function invExtract() {
+    const id = document.getElementById('invAttId').value;
+    const btn = document.getElementById('invExtractBtn');
+    btn.disabled = true;
+    try {
+      const data = await postJSON('/api/attachments/' + id + '/extract', {});
+      if (!data.has_text) { toast('该附件没有 OCR 原文（可能未识别），请手动填写', 'warning'); return; }
+      const e = data.extracted || {};
+      if (e.invoice_no) document.getElementById('invF_no').value = e.invoice_no;
+      if (e.invoice_amount != null) document.getElementById('invF_amount').value = e.invoice_amount;
+      if (e.invoice_date) document.getElementById('invF_date').value = e.invoice_date;
+      if (!e.invoice_no && e.invoice_amount == null && !e.invoice_date) toast('原文中未解析出要素，请在下方原文区核对后手动填写', 'warning');
+      else toast('已从原文提取，请核对后保存', 'success');
+    } catch (err) { toast(err.message, 'danger'); }
+    btn.disabled = false;
+  }
+  document.getElementById('invExtractBtn').addEventListener('click', invExtract);
 
   document.getElementById('invSave').addEventListener('click', async () => {
     const id = document.getElementById('invAttId').value;

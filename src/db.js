@@ -365,6 +365,9 @@ CREATE INDEX IF NOT EXISTS idx_attachments_invoice_no ON attachments(case_id, in
 -- 附件文件指纹（SHA-256）：同一文件重复上传，哈希必然相同 → 直接判定「疑似重复上传」，不受 OCR 号码噪声影响
 ALTER TABLE attachments ADD COLUMN IF NOT EXISTS file_hash CHAR(64);
 CREATE INDEX IF NOT EXISTS idx_attachments_file_hash ON attachments(case_id, file_hash) WHERE file_hash IS NOT NULL;
+
+-- 附件 OCR 原文：识别时保存提取到的文字，供手动修正弹窗查看原文 + 一键重新提取
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS invoice_ocr_text TEXT;
 `;
 
 const SEED_TYPES = [
