@@ -906,7 +906,11 @@ router.post('/cases/:id/attachments', requirePermission('attachments.manage'), n
     if (files.length === 0) { await client.query('ROLLBACK'); return res.status(400).json({ error: '未选择文件' }); }
 
     const list = [];
+    const crypto = require('crypto');
     for (const f of files) {
+      // 计算文件 SHA-256 指纹：同一文件重复上传哈希必然相同，用于「疑似重复上传」判定（不受 OCR 号码噪声影响）
+      let fileHash = null;
+      try { fileHash = crypto.createHash('sha256').update(fs.readFileSync(f.path)).digest('hex'); } catch (e) { fileHash = null; }
       const fixedName = Buffer.from(f.originalname, 'latin1').toString('utf8');
       let mime = f.mimetype || 'application/octet-stream';
       if (mime === 'application/octet-stream') {
@@ -924,11 +928,11 @@ router.post('/cases/:id/attachments', requirePermission('attachments.manage'), n
         mime = mimeMap[ext] || 'application/octet-stream';
       }
       const ins = await client.query(
-        `INSERT INTO attachments (case_id, original_name, stored_name, mime_type, size, uploaded_by, remark)
-         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-        [req.caseRow.id, fixedName, caseFolder(req.caseRow) + '/' + f.filename, mime, f.size, user.id, remark || null]
+        `INSERT INTO attachments (case_id, original_name, stored_name, mime_type, size, uploaded_by, remark, file_hash)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+        [req.caseRow.id, fixedName, caseFolder(req.caseRow) + '/' + f.filename, mime, f.size, user.id, remark || null, fileHash]
       );
-      list.push({ id: ins.rows[0].id, original_name: fixedName, remark, stored: caseFolder(req.caseRow) + '/' + f.filename, mime });
+      list.push({ id: ins.rows[0].id, original_name: fixedName, remark, stored: caseFolder(req.caseRow) + '/' + f.filename, mime, file_hash: fileHash });
     }
     await addHistory(client, req.caseRow.id, 'attachment', user.id, { note: `上传附件 ${files.length} 个` });
     await client.query('COMMIT');
@@ -1005,11 +1009,15 @@ router.post('/attachments/:id/replace', requirePermission('attachments.manage'),
       };
       mime = mimeMap[ext] || 'application/octet-stream';
     }
+    // 重新计算文件 SHA-256 指纹（替换后文件内容已变，旧 hash 失效）
+    const cryptoR = require('crypto');
+    let newHash = null;
+    try { newHash = cryptoR.createHash('sha256').update(fs.readFileSync(newPath)).digest('hex'); } catch (e) { newHash = null; }
     await pool.query(
-      `UPDATE attachments SET original_name=$1, stored_name=$2, mime_type=$3, size=$4,
+      `UPDATE attachments SET original_name=$1, stored_name=$2, mime_type=$3, size=$4, file_hash=$5,
          invoice_no=NULL, invoice_amount=NULL, invoice_date=NULL, invoice_status=NULL, invoice_error=NULL
-       WHERE id=$5`,
-      [Buffer.from(req.file.originalname, 'latin1').toString('utf8'), newRel, mime, req.file.size, id]
+       WHERE id=$6`,
+      [Buffer.from(req.file.originalname, 'latin1').toString('utf8'), newRel, mime, req.file.size, newHash, id]
     );
     // 替换后重新排队发票识别（仅备注含「发票」的附件；其他分组不自动扫描）
     if (isRecognizableMime(mime) && String(att.remark || '').includes('发票')) {

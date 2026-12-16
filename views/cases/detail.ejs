@@ -14,13 +14,17 @@
     attGroups[k].push(a);
     if (isImg(a)) imgList.push({ id: a.id, name: a.original_name });
   }
-  /* 发票统计：done 状态、本案内发票号查重 */
+  /* 发票统计：done 状态、本案内查重（两层：发票号严格匹配 + 文件 SHA-256 指纹，后者不受 OCR 号码噪声影响） */
   const invAtts = attachments.filter(a => a.invoice_status === 'done' && (a.invoice_no || a.invoice_amount != null));
   const invNoCount = {};
   for (const a of invAtts) { if (a.invoice_no) invNoCount[a.invoice_no] = (invNoCount[a.invoice_no] || 0) + 1; }
   const invDupNos = new Set(Object.keys(invNoCount).filter(no => invNoCount[no] > 1));
+  /* 文件指纹查重：同一文件重复上传（含不同发票号 / 未识别），哈希相同即判定「疑似重复上传」 */
+  const hashCount = {};
+  for (const a of attachments) { if (a.file_hash) hashCount[a.file_hash] = (hashCount[a.file_hash] || 0) + 1; }
+  const dupHashNos = new Set(Object.keys(hashCount).filter(h => hashCount[h] > 1));
   const invSum = invAtts.reduce((s, a) => s + (a.invoice_amount != null ? Number(a.invoice_amount) : 0), 0);
-  const invDupCount = invAtts.filter(a => a.invoice_no && invDupNos.has(a.invoice_no)).length;
+  const invDupCount = attachments.filter(a => (a.invoice_no && invDupNos.has(a.invoice_no)) || (a.file_hash && dupHashNos.has(a.file_hash))).length;
   const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&'+'amp;','<':'&'+'lt;','>':'&'+'gt;','"':'&'+'quot;',"'":'&#39;'}[c]));
   /* Date → 本地日期 YYYY-MM-DD（date input 只认该格式；toISOString 会受时区偏移影响差一天） */
   const invFmtDate = d => { if (!d) return null; const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
@@ -30,11 +34,14 @@
     if (a.invoice_status === 'none') return '<span class="badge rounded-pill inv-badge" style="background:rgba(108,117,125,.15);color:inherit;cursor:pointer" onclick="invEdit(' + a.id + ')" title="未识别出发票信息，点击手动录入"><i class="bi bi-pencil"></i> 非发票?</span>';
     if (a.invoice_status === 'failed') return '<span class="badge rounded-pill text-bg-warning inv-badge" style="cursor:pointer" onclick="invEdit(' + a.id + ')" title="' + escHtml(a.invoice_error || '识别失败') + '，点击手动录入">识别失败</span>';
     if (a.invoice_status !== 'done') return '';
-    const dup = a.invoice_no && invDupNos.has(a.invoice_no);
+    const dupByNo = a.invoice_no && invDupNos.has(a.invoice_no);
+    const dupByHash = a.file_hash && dupHashNos.has(a.file_hash);
     const label = (a.invoice_no || '号码?') + (a.invoice_amount != null ? ' · ¥' + Number(a.invoice_amount).toFixed(2) : '');
-    if (dup) {
-      const others = invAtts.filter(x => x.invoice_no === a.invoice_no && x.id !== a.id).map(x => x.original_name).join('、');
-      return '<span class="badge rounded-pill text-bg-danger inv-badge" style="cursor:pointer" onclick="invEdit(' + a.id + ')" title="疑似重复！本案内同号：' + escHtml(others) + '（点击修正）"><i class="bi bi-exclamation-triangle"></i> ' + escHtml(label) + '</span>';
+    if (dupByNo || dupByHash) {
+      const byNoOthers = invAtts.filter(x => x.invoice_no === a.invoice_no && x.id !== a.id).map(x => x.original_name).join('、');
+      const byHashOthers = attachments.filter(x => x.file_hash === a.file_hash && x.id !== a.id).map(x => x.original_name).join('、');
+      const reason = dupByNo ? ('同发票号：' + escHtml(byNoOthers)) : ('同文件重复上传：' + escHtml(byHashOthers));
+      return '<span class="badge rounded-pill text-bg-danger inv-badge" style="cursor:pointer" onclick="invEdit(' + a.id + ')" title="疑似重复！' + reason + '（点击修正）"><i class="bi bi-exclamation-triangle"></i> ' + escHtml(label) + '</span>';
     }
     return '<span class="badge rounded-pill inv-badge" style="background:rgba(13,148,136,.12);color:inherit;cursor:pointer" onclick="invEdit(' + a.id + ')" title="点击修正发票信息">' + escHtml(label) + '</span>';
   };

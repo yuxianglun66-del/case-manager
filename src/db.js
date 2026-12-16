@@ -361,6 +361,10 @@ ALTER TABLE attachments ADD COLUMN IF NOT EXISTS invoice_date DATE;
 ALTER TABLE attachments ADD COLUMN IF NOT EXISTS invoice_status VARCHAR(12);
 ALTER TABLE attachments ADD COLUMN IF NOT EXISTS invoice_error TEXT;
 CREATE INDEX IF NOT EXISTS idx_attachments_invoice_no ON attachments(case_id, invoice_no) WHERE invoice_no IS NOT NULL;
+
+-- 附件文件指纹（SHA-256）：同一文件重复上传，哈希必然相同 → 直接判定「疑似重复上传」，不受 OCR 号码噪声影响
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS file_hash CHAR(64);
+CREATE INDEX IF NOT EXISTS idx_attachments_file_hash ON attachments(case_id, file_hash) WHERE file_hash IS NOT NULL;
 `;
 
 const SEED_TYPES = [
