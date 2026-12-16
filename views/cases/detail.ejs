@@ -482,6 +482,9 @@
                     <% if (can('attachments.manage') && (String(gi.mime_type) === 'application/pdf' || /^image\//.test(String(gi.mime_type)))) { %>
                     <button class="btn btn-ico btn-light border-0 p-0 ms-1" style="font-size:.75rem" title="重新识别发票" onclick="event.preventDefault(); invRecognize(<%= gi.id %>)"><i class="bi bi-arrow-clockwise"></i></button>
                     <% } %>
+                    <% if (can('attachments.manage')) { %>
+                    <button class="btn btn-ico btn-light border-0 p-0 ms-1" style="font-size:.8rem" title="删除" onclick="event.preventDefault(); delFile(<%= gi.id %>)"><i class="bi bi-trash"></i></button>
+                    <% } %>
                   </div>
                   <% }) %>
                 </div>
