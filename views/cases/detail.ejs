@@ -24,6 +24,17 @@
   for (const a of attachments) { if (a.file_hash) hashCount[a.file_hash] = (hashCount[a.file_hash] || 0) + 1; }
   const dupHashNos = new Set(Object.keys(hashCount).filter(h => hashCount[h] > 1));
   const invSum = invAtts.reduce((s, a) => s + (a.invoice_amount != null ? Number(a.invoice_amount) : 0), 0);
+  /* 有效发票 = 去除重复项（同发票号只算首张、同文件哈希只算首张），避免汇总金额/张数重复累计。
+     重复项仍由 invDupCount/行内红标单独提示，但不计入「识别 N 张」和「价税合计」。 */
+  const seenKey = new Set();
+  const invValid = invAtts.filter(a => {
+    const k = (a.invoice_no && invDupNos.has(a.invoice_no)) ? 'no:' + a.invoice_no
+            : (a.file_hash && dupHashNos.has(a.file_hash)) ? 'hash:' + a.file_hash : null;
+    if (!k) return true; // 非重复项保留
+    if (seenKey.has(k)) return false; // 该重复组里的后续项剔除
+    seenKey.add(k); return true; // 重复组首张保留
+  });
+  const invValidSum = invValid.reduce((s, a) => s + (a.invoice_amount != null ? Number(a.invoice_amount) : 0), 0);
   const invDupCount = attachments.filter(a => (a.invoice_no && invDupNos.has(a.invoice_no)) || (a.file_hash && dupHashNos.has(a.file_hash))).length;
   const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&'+'amp;','<':'&'+'lt;','>':'&'+'gt;','"':'&'+'quot;',"'":'&#39;'}[c]));
   /* Date → 本地日期 YYYY-MM-DD（date input 只认该格式；toISOString 会受时区偏移影响差一天） */
@@ -431,8 +442,8 @@
         <div id="invSummary" class="d-flex flex-wrap gap-2 align-items-center mb-3 p-2 rounded" style="background:var(--theme-surface-elevated, rgba(59,130,246,.06)); border:1px solid var(--content-border, rgba(0,0,0,.08));">
           <span class="fw-semibold"><i class="bi bi-receipt"></i> 发票统计</span>
           <% if (invAtts.length) { %>
-          <span class="badge rounded-pill text-bg-primary">识别 <%= invAtts.length %> 张</span>
-          <span class="badge rounded-pill text-bg-success">价税合计 ¥<%= invSum.toFixed(2) %></span>
+          <span class="badge rounded-pill text-bg-primary">识别 <%= invValid.length %> 张<%= invValid.length !== invAtts.length ? '（有效）' : '' %></span>
+          <span class="badge rounded-pill text-bg-success">价税合计 ¥<%= invValidSum.toFixed(2) %></span>
           <% if (invDupCount) { %>
           <span class="badge rounded-pill text-bg-danger"><i class="bi bi-exclamation-triangle"></i> 重复 <%= invDupCount %> 张</span>
           <% } %>
