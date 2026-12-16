@@ -25,8 +25,8 @@
   /* 行内发票徽标 HTML（图片/非图片通用） */
   const invBadge = (a) => {
     if (a.invoice_status === 'pending') return '<span class="badge rounded-pill text-bg-secondary inv-badge" title="识别中…"><i class="bi bi-hourglass-split"></i> 识别中</span>';
-    if (a.invoice_status === 'none') return '<span class="badge rounded-pill inv-badge" style="background:rgba(108,117,125,.15);color:inherit" title="未识别出发票信息">非发票?</span>';
-    if (a.invoice_status === 'failed') return '<span class="badge rounded-pill text-bg-warning inv-badge" title="' + escHtml(a.invoice_error || '识别失败') + '">识别失败</span>';
+    if (a.invoice_status === 'none') return '<span class="badge rounded-pill inv-badge" style="background:rgba(108,117,125,.15);color:inherit;cursor:pointer" onclick="invEdit(' + a.id + ')" title="未识别出发票信息，点击手动录入"><i class="bi bi-pencil"></i> 非发票?</span>';
+    if (a.invoice_status === 'failed') return '<span class="badge rounded-pill text-bg-warning inv-badge" style="cursor:pointer" onclick="invEdit(' + a.id + ')" title="' + escHtml(a.invoice_error || '识别失败') + '，点击手动录入">识别失败</span>';
     if (a.invoice_status !== 'done') return '';
     const dup = a.invoice_no && invDupNos.has(a.invoice_no);
     const label = (a.invoice_no || '号码?') + (a.invoice_amount != null ? ' · ¥' + Number(a.invoice_amount).toFixed(2) : '');
