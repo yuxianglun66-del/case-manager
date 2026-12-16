@@ -70,12 +70,12 @@
   </div>
   <div class="d-flex gap-2 flex-wrap">
     <% if (can('cases.edit')) { %>
-    <a href="/cases/<%= caseData.id %>/edit" class="btn btn-outline-primary"><i class="bi bi-pencil-fill"></i> 编辑</a>
+    <a href="/cases/<%= caseData.id %>/edit" class="btn btn-soft"><i class="bi bi-pencil-fill"></i> 编辑</a>
     <% } %>
     <% if (can('cases.create')) { %>
-    <button class="btn btn-outline-secondary" onclick="duplicateCase()"><i class="bi bi-copy"></i> 复制案件</button>
+    <button class="btn btn-soft" onclick="duplicateCase()"><i class="bi bi-copy"></i> 复制案件</button>
     <% } %>
-    <a href="/cases" class="btn btn-light"><i class="bi bi-arrow-left"></i> 返回</a>
+    <a href="/cases" class="btn btn-soft"><i class="bi bi-arrow-left"></i> 返回</a>
   </div>
 </div>
 
@@ -316,7 +316,7 @@
               <div class="col-12">
                 <label class="form-label small">截图/发票</label>
                 <div class="d-flex align-items-center gap-2">
-                  <button type="button" class="btn btn-sm btn-outline-primary" onclick="document.getElementById('feeFileInput').click()"><i class="bi bi-paperclip"></i> 选择文件</button>
+                  <button type="button" class="btn btn-sm btn-soft" onclick="document.getElementById('feeFileInput').click()"><i class="bi bi-paperclip"></i> 选择文件</button>
                   <input type="file" id="feeFileInput" accept=".jpg,.jpeg,.png,.gif,.webp,.bmp,.pdf" style="display:none">
                   <span id="feeFileName" class="text-muted small text-truncate" style="max-width:200px"></span>
                 </div>
@@ -325,7 +325,7 @@
             </div>
           </div>
   <div class="modal-footer py-2">
-  <button type="button" class="btn btn-light" data-bs-dismiss="modal">取消</button>
+  <button type="button" class="btn btn-soft" data-bs-dismiss="modal">取消</button>
   <button type="button" class="btn btn-primary" id="feeSaveBtn" onclick="saveFee()"><i class="bi bi-check-lg"></i> 保存</button>
   </div>
         </div>
@@ -435,7 +435,7 @@
       <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
         <span><i class="bi bi-paperclip"></i> 附件（<%= attachments.length %>）</span>
         <% if (attachments.length) { %>
-        <a class="btn btn-sm btn-outline-primary" href="/api/cases/<%= caseData.id %>/attachments/zip"><i class="bi bi-download"></i> 打包下载</a>
+        <a class="btn btn-sm btn-soft" href="/api/cases/<%= caseData.id %>/attachments/zip"><i class="bi bi-download"></i> 打包下载</a>
         <% } %>
       </div>
       <div class="card-body">
@@ -466,7 +466,7 @@
             <button type="button" class="btn-close btn-close-white d-inline-block align-middle ms-1" style="font-size:.5rem" onclick="document.getElementById('pwaPickHint').classList.add('d-none')" aria-label="关闭"></button>
           </div>
           <form id="uploadForm" class="d-flex gap-2 flex-wrap align-items-center">
-            <button type="button" class="btn btn-outline-primary btn-sm" id="uploadPickBtn"><i class="bi bi-folder-plus"></i> 选择文件</button>
+            <button type="button" class="btn btn-soft btn-sm" id="uploadPickBtn"><i class="bi bi-folder-plus"></i> 选择文件</button>
             <input type="file" name="files" id="uploadInput" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.bmp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z" style="display:none">
             <input type="text" name="remark" id="uploadRemark" class="form-control" placeholder="备注（备注含「发票」才自动识别统计，如：发票）" style="max-width:300px">
             <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-cloud-arrow-up"></i> 上传</button>
@@ -558,7 +558,7 @@
               <input type="date" class="form-control form-control-sm" id="invF_date">
             </div>
             <div class="mt-2">
-              <button type="button" class="btn btn-sm btn-outline-secondary w-100" id="invExtractBtn"><i class="bi bi-magic"></i> 从 OCR 原文智能提取</button>
+              <button type="button" class="btn btn-sm btn-soft w-100" id="invExtractBtn"><i class="bi bi-magic"></i> 从 OCR 原文智能提取</button>
             </div>
             <div class="mt-2 d-none" id="invOcrWrap">
               <label class="form-label small mb-1">OCR 原文（识别到的文字，可核对后手动填）</label>
@@ -566,7 +566,7 @@
             </div>
           </div>
           <div class="modal-footer py-2">
-            <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+            <button type="button" class="btn btn-sm btn-soft" data-bs-dismiss="modal">取消</button>
             <button type="button" class="btn btn-sm btn-primary" id="invSave">保存</button>
           </div>
         </div>
@@ -635,7 +635,7 @@
           <% if (reminders && reminders.length) { %><span class="badge rounded-pill" style="background:rgba(59,130,246,.15);color:#60a5fa"><%= reminders.length %></span><% } %>
         </span>
         <% if (can('cases.remind')) { %>
-        <button class="btn btn-sm btn-outline-primary" id="remAddBtn" onclick="toggleReminderForm()"><i class="bi bi-plus-lg"></i> 添加</button>
+        <button class="btn btn-sm btn-soft" id="remAddBtn" onclick="toggleReminderForm()"><i class="bi bi-plus-lg"></i> 添加</button>
         <% } %>
       </div>
       <div class="card-body py-2">
@@ -651,7 +651,7 @@
           </div>
           <div class="d-flex gap-2">
             <button class="btn btn-sm btn-primary" onclick="saveReminder()"><i class="bi bi-check-lg"></i> 保存</button>
-            <button class="btn btn-sm btn-light" onclick="closeReminderForm()"><i class="bi bi-x-lg"></i> 取消</button>
+            <button class="btn btn-sm btn-soft" onclick="closeReminderForm()"><i class="bi bi-x-lg"></i> 取消</button>
           </div>
         </div>
       </div>
@@ -694,11 +694,11 @@
       </div>
       <div class="modal-body">
         <div class="text-muted small mb-2" id="replaceName"></div>
-        <button type="button" class="btn btn-outline-primary w-100" id="replacePickBtn"><i class="bi bi-folder-plus"></i> 选择新文件</button>
+        <button type="button" class="btn btn-soft w-100" id="replacePickBtn"><i class="bi bi-folder-plus"></i> 选择新文件</button>
         <input type="file" id="replaceInput" accept=".jpg,.jpeg,.png,.gif,.webp,.bmp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z" style="display:none">
       </div>
       <div class="modal-footer py-2">
-        <button type="button" class="btn btn-light" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-soft" data-bs-dismiss="modal">取消</button>
         <button type="button" class="btn btn-primary" id="replaceOk">确认替换</button>
       </div>
     </div>
@@ -787,7 +787,7 @@
           </div>
         </div>
         <div class="modal-footer py-2">
-          <button type="button" class="btn btn-light" data-bs-dismiss="modal">取消</button>
+          <button type="button" class="btn btn-soft" data-bs-dismiss="modal">取消</button>
   <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg"></i> 保存</button>
   </div>
   </form>
@@ -1490,7 +1490,7 @@
       const t = c.signatures && c.signatures[0] && c.signatures[0].sign_token;
       if (t) {
         let links = '<hr><div class="text-start small">签署链接：</div>';
-        links += `<div class="input-group input-group-sm mt-1"><input class="form-control form-control-sm" readonly value="${getAppUrl()}/sign/${t}"><button class="btn btn-outline-secondary btn-sm" onclick="copySignLink(this)" data-token="${t}">复制</button></div>`;
+        links += `<div class="input-group input-group-sm mt-1"><input class="form-control form-control-sm" readonly value="${getAppUrl()}/sign/${t}"><button class="btn btn-soft btn-sm" onclick="copySignLink(this)" data-token="${t}">复制</button></div>`;
         links += '<div class="text-muted small mt-1">把此链接发给当事人，当事人与代理人在同一页面依次签名后一次性提交。</div>';
         const extra = document.createElement('div');
         extra.innerHTML = links;

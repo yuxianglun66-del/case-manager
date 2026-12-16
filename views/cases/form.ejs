@@ -4,8 +4,8 @@
     <div class="lead"><%= caseData ? caseData.case_no : '' %></div>
   </div>
   <div class="d-flex gap-2">
-    <button type="button" class="btn btn-outline-secondary" id="ocrBtn" onclick="document.getElementById('ocrPick').click()"><i class="bi bi-textscan"></i> 提取文字</button>
-    <a href="/cases" class="btn btn-light"><i class="bi bi-arrow-left"></i> 返回列表</a>
+    <button type="button" class="btn btn-soft" id="ocrBtn" onclick="document.getElementById('ocrPick').click()"><i class="bi bi-textscan"></i> 提取文字</button>
+    <a href="/cases" class="btn btn-soft"><i class="bi bi-arrow-left"></i> 返回列表</a>
   </div>
 </div>
 <input type="file" id="ocrPick" accept=".jpg,.jpeg,.png,.bmp,.webp,.gif,.pdf" style="display:none">
@@ -47,7 +47,7 @@
           </table>
         </div>
         <div class="d-flex align-items-center gap-2">
-          <button type="button" class="btn btn-sm btn-outline-primary" onclick="addParty()"><i class="bi bi-plus-lg"></i> 添加当事人</button>
+          <button type="button" class="btn btn-sm btn-soft" onclick="addParty()"><i class="bi bi-plus-lg"></i> 添加当事人</button>
           <span class="text-muted small">保存后自动将第一位当事人姓名作为「客户/当事人」</span>
         </div>
       </div>
@@ -106,7 +106,7 @@
 
       <div class="mt-4 d-flex gap-2">
         <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg"></i> <%= mode === 'new' ? '保存案件' : '保存修改' %></button>
-        <a href="<%= mode === 'edit' ? '/cases/' + caseData.id : '/cases' %>" class="btn btn-light">取消</a>
+        <a href="<%= mode === 'edit' ? '/cases/' + caseData.id : '/cases' %>" class="btn btn-soft">取消</a>
       </div>
     </form>
   </div>
@@ -290,7 +290,7 @@
       <div class="ocr-foot" style="padding:10px 14px;border-top:1px solid var(--content-border,rgba(0,0,0,.1));display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <select id="ocrTarget" class="form-select form-select-sm" style="max-width:200px"><option value="">— 选择填入字段 —</option>${selHtml}</select>
         <button type="button" class="btn btn-sm btn-primary" onclick="ocrFillField()"><i class="bi bi-box-arrow-in-down"></i> 填入</button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="ocrCopyText()"><i class="bi bi-clipboard"></i> 复制全文</button>
+        <button type="button" class="btn btn-sm btn-soft" onclick="ocrCopyText()"><i class="bi bi-clipboard"></i> 复制全文</button>
         <span class="small ms-auto" style="color:var(--content-muted,#64748b)">${text.length} 字</span>
       </div>`;
     document.body.appendChild(div);

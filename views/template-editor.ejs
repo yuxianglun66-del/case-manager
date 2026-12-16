@@ -15,7 +15,7 @@
     <p class="text-muted mb-0 small">在 PDF 页面上拖拽放置 <span class="badge bg-primary">签名框</span> 与 <span class="badge bg-info text-dark">文本</span>，保存后即可用于发起合同签署。</p>
   </div>
   <div class="d-flex gap-2">
-    <a href="/settings" class="btn btn-light"><i class="bi bi-arrow-left"></i> 返回设置</a>
+    <a href="/settings" class="btn btn-soft"><i class="bi bi-arrow-left"></i> 返回设置</a>
     <button class="btn btn-success" id="btnSave"><i class="bi bi-check-lg"></i> 保存配置</button>
   </div>
 </div>
@@ -254,7 +254,7 @@
       </div>
       <div class="d-flex gap-2">
         <button class="btn btn-sm btn-danger flex-fill" id="ppDelete"><i class="bi bi-trash"></i> 删除</button>
-        <button class="btn btn-sm btn-outline-secondary" id="ppApply"><i class="bi bi-check"></i> 应用</button>
+        <button class="btn btn-sm btn-soft" id="ppApply"><i class="bi bi-check"></i> 应用</button>
       </div>`;
     panel.querySelector('#ppDelete').addEventListener('click', () => {
       boxes = boxes.filter(x => x.id !== b.id);

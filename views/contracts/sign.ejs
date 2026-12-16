@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
@@ -34,7 +34,7 @@
   <div class="sign-header d-flex justify-content-between align-items-center flex-wrap gap-2">
     <div>
       <h5><%= contractTitle %></h5>
-      <small id="stepLabel">正在为「…」签署（1/N）</small>
+      <small id="stepLabel">正在为「…」签署（1/N�?/small>
     </div>
     <div id="signerChips" class="d-flex flex-wrap gap-1"></div>
   </div>
@@ -47,12 +47,12 @@
 
   <div class="sign-canvas-wrap">
     <div class="mb-2 d-flex justify-content-between align-items-center">
-      <label class="mb-0 fw-semibold" id="signerLabel">签署人</label>
-      <button type="button" class="btn btn-sm btn-outline-secondary" onclick="clearCanvas()"><i class="bi bi-eraser"></i> 清空</button>
+      <label class="mb-0 fw-semibold" id="signerLabel">签署�?/label>
+      <button type="button" class="btn btn-sm btn-soft" onclick="clearCanvas()"><i class="bi bi-eraser"></i> 清空</button>
     </div>
     <canvas class="sign-canvas" id="signCanvas"></canvas>
     <div class="mt-3 d-flex gap-2">
-      <button class="btn btn-outline-secondary btn-sign flex-shrink-0" style="max-width:130px" id="btnPrev" onclick="prevStep()"><i class="bi bi-arrow-left"></i> 上一位</button>
+      <button class="btn btn-soft btn-sign flex-shrink-0" style="max-width:130px" id="btnPrev" onclick="prevStep()"><i class="bi bi-arrow-left"></i> 上一�?/button>
       <button class="btn btn-primary btn-sign" id="btnNext" onclick="nextStep()"><i class="bi bi-pen"></i> 确认签署</button>
     </div>
   </div>
@@ -68,7 +68,7 @@
     const sigs = new Array(toSign.length).fill(null);
     const overlays = [];
 
-    // 签署人状态徽章
+    // 签署人状态徽�?
     (function buildChips() {
       const chips = document.getElementById('signerChips');
       signers.forEach((s, i) => {
@@ -79,7 +79,7 @@
       });
     })();
 
-    // 高 DPI 适配（resize 时保留已画签名，避免移动端地址栏收展清空画布）
+    // �?DPI 适配（resize 时保留已画签名，避免移动端地址栏收展清空画布）
     function resizeCanvas() {
       const dpr = window.devicePixelRatio || 1;
       const rect = canvas.getBoundingClientRect();
@@ -150,17 +150,17 @@
     function updateStepUI() {
       const s = toSign[step];
       if (!s) return;
-      document.getElementById('signerLabel').textContent = (s.party_role ? s.party_role + '：' : '') + s.party_name;
-      document.getElementById('stepLabel').textContent = '正在为「' + s.party_name + '」签署（' + (step + 1) + '/' + toSign.length + '）';
+      document.getElementById('signerLabel').textContent = (s.party_role ? s.party_role + '�? : '') + s.party_name;
+      document.getElementById('stepLabel').textContent = '正在为�? + s.party_name + '」签署（' + (step + 1) + '/' + toSign.length + '�?;
       document.getElementById('btnPrev').style.visibility = step > 0 ? 'visible' : 'hidden';
       const last = step === toSign.length - 1;
-      document.getElementById('btnNext').innerHTML = last ? '<i class="bi bi-check-lg"></i> 提交签署' : '<i class="bi bi-arrow-right"></i> 下一位';
+      document.getElementById('btnNext').innerHTML = last ? '<i class="bi bi-check-lg"></i> 提交签署' : '<i class="bi bi-arrow-right"></i> 下一�?;
       highlightOverlay(step);
       if (sigs[step]) drawDataUrl(sigs[step]); else clearCanvas();
     }
 
     function nextStep() {
-      if (isCanvasEmpty()) { showToast('请先在框内签名', 'warning'); return; }
+      if (isCanvasEmpty()) { showToast('请先在框内签�?, 'warning'); return; }
       sigs[step] = canvasToBase64();
       if (step < toSign.length - 1) { step++; updateStepUI(); }
       else submitSign();
@@ -171,7 +171,7 @@
 
     async function submitSign() {
       const btn = document.getElementById('btnNext');
-      btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>提交中...';
+      btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>提交�?..';
       try {
         const payload = { signatures: sigs.map((b64, i) => ({ sig_id: toSign[i].id, signature_base64: b64 })) };
         const res = await fetch('/sign/' + token, {
@@ -181,14 +181,14 @@
         });
         const data = await res.json();
         if (data.ok) {
-          showToast('签署完成，所有当事人已签署', 'success');
+          showToast('签署完成，所有当事人已签�?, 'success');
           setTimeout(() => location.href = data.redirect || ('/sign/' + token + '/done'), 1200);
         } else {
           showToast(data.error || '签署失败', 'danger');
           btn.disabled = false; btn.innerHTML = '<i class="bi bi-check-lg"></i> 提交签署';
         }
       } catch (err) {
-        showToast('网络错误：' + err.message, 'danger');
+        showToast('网络错误�? + err.message, 'danger');
         btn.disabled = false; btn.innerHTML = '<i class="bi bi-check-lg"></i> 提交签署';
       }
     }
@@ -229,7 +229,7 @@
           wrap.appendChild(canvas);
           container.appendChild(wrap);
         }
-        // 为每个待签署位置绘制占位框
+        // 为每个待签署位置绘制占位�?
         toSign.forEach((s, i) => {
           const p = s.position || {};
           const targets = (p.all_pages) ? Array.from({length: container.children.length}, (_, idx) => idx) : (p.page && [p.page - 1].filter(idx => container.children[idx]));
@@ -246,7 +246,7 @@
             overlay.style.height = (p.height || 60) + 'px';
             const lbl = document.createElement('span');
             lbl.className = 'ov-label';
-            lbl.textContent = '请在此签名';
+            lbl.textContent = '请在此签�?;
             overlay.appendChild(lbl);
             wrap.appendChild(overlay);
             group.push(overlay);
@@ -257,7 +257,7 @@
       } catch (err) {
         console.error('[sign] PDF 预览失败:', err);
         const msg = (err && err.message ? err.message : String(err)).replace(/</g, '&lt;');
-        container.innerHTML = '<div class="p-4 text-center"><p class="text-muted">合同预览加载失败：' + msg + '</p><a class="btn btn-outline-primary" href="/sign/<%= token %>/pdf" target="_blank">在新窗口打开合同</a></div>';
+        container.innerHTML = '<div class="p-4 text-center"><p class="text-muted">合同预览加载失败�? + msg + '</p><a class="btn btn-soft" href="/sign/<%= token %>/pdf" target="_blank">在新窗口打开合同</a></div>';
       }
     }
     renderPdfPreview();
