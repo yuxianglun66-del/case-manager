@@ -260,6 +260,10 @@
         <a href="/logout" class="btn btn-sm w-100 mt-1 btn-logout"><i class="bi bi-box-arrow-right"></i> 退出登录</a>
         <button class="btn btn-sm btn-theme-switch w-100 mt-1" id="themeSwitchBtnSide" type="button"><i class="bi bi-palette-fill"></i> 切换主题</button>
       </div>
+      <div class="sidebar-footer">
+        <div class="small text-muted sidebar-version"><i class="bi bi-tag"></i> v<%= settings?.app_version || '1.0.0' %></div>
+        <div class="small text-muted sidebar-ops"><i class="bi bi-headset"></i> 运维：<%= settings?.ops_name || '—' %><%= settings?.ops_phone ? ' · ' + settings.ops_phone : '' %></div>
+      </div>
     </aside>
 
     <main class="main">

@@ -286,6 +286,33 @@
       </div>
     </div>
 
+    <!-- 系统信息与运维 -->
+    <div class="card mt-4">
+      <div class="card-header"><i class="bi bi-info-circle"></i> 系统信息与运维</div>
+      <div class="card-body">
+        <div class="row g-3">
+          <div class="col-12 col-md-4">
+            <label class="form-label small text-muted mb-1">系统版本号</label>
+            <div class="fs-5 fw-bold"><i class="bi bi-tag"></i> v<%= settings.app_version || '1.0.0' %></div>
+          </div>
+          <div class="col-12 col-md-4">
+            <label class="form-label small text-muted mb-1">最近更新 / 部署时间</label>
+            <div class="fs-6"><i class="bi bi-clock-history"></i> <%= (() => { const s = String(settings.app_updated_at || ''); try { const d = new Date(s); if (!isNaN(d.getTime())) { const p = n => String(n).padStart(2,'0'); return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); } } catch(e){} return '—'; })() %></div>
+            <div class="form-text">每次重新部署 / 重启容器时自动更新</div>
+          </div>
+          <div class="col-12 col-md-4">
+            <label class="form-label small text-muted mb-1">运维支持（负责人 / 电话）</label>
+            <div class="input-group input-group-sm mb-1">
+              <input type="text" class="form-control" id="inpOpsName" value="<%= settings.ops_name || '' %>" placeholder="运维负责人">
+              <input type="text" class="form-control" id="inpOpsPhone" value="<%= settings.ops_phone || '' %>" placeholder="联系电话">
+              <button type="button" class="btn btn-outline-primary" id="btnSaveOps"><i class="bi bi-save"></i> 保存</button>
+            </div>
+            <div class="form-text">展示在系统左下角，方便使用方快速联系运维。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 预设配色方案 -->
     <div class="card mt-4">
       <div class="card-header d-flex justify-content-between align-items-center">
@@ -844,6 +871,17 @@
     try {
       await postJSON('/api/settings', { company_name: document.getElementById('inpCompanyName').value });
       toast('品牌名称已保存', 'success');
+    } catch (err) { toast(err.message, 'danger'); }
+  });
+
+  /* ---- 运维信息保存 ---- */
+  document.getElementById('btnSaveOps').addEventListener('click', async () => {
+    try {
+      await postJSON('/api/settings', {
+        ops_name: document.getElementById('inpOpsName').value.trim(),
+        ops_phone: document.getElementById('inpOpsPhone').value.trim(),
+      });
+      toast('运维信息已保存', 'success');
     } catch (err) { toast(err.message, 'danger'); }
   });
 

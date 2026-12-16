@@ -12,6 +12,11 @@ const { loadUser } = require('./src/auth');
 const { getUploadDir } = require('./src/paths');
 const expressLayouts = require('express-ejs-layouts');
 
+// 系统版本号（来自 package.json，供品牌/主题页与侧边栏展示）
+const appVersion = (() => {
+  try { return require('./package.json').version || '1.0.0'; } catch (e) { return '1.0.0'; }
+})();
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 const isProd = process.env.NODE_ENV === 'production';
@@ -215,6 +220,11 @@ app.use(async (req, res, next) => {
     const settings = {};
     for (const r of rows) settings[r.key] = r.value;
     res.locals.settings = settings;
+    // 系统版本号 / 运维信息：随 settings 一起供所有页面使用
+    res.locals.app_version = appVersion;
+    res.locals.ops_name = settings.ops_name || '';
+    res.locals.ops_phone = settings.ops_phone || '';
+    res.locals.app_updated_at = settings.app_updated_at || '';
     next();
   } catch (e) { next(e); }
 });
@@ -321,6 +331,14 @@ app.use((err, req, res, next) => {
 
 async function start() {
   await initDb();
+  // 记录当前系统版本号与最近一次部署/重启时间（供品牌与主题页、侧边栏展示）
+  try {
+    await pool.query(
+      `INSERT INTO app_settings (key, value) VALUES ($1, $2), ($3, now())
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+      ['app_version', appVersion, 'app_updated_at']
+    );
+  } catch (e) { console.error('[app] 写入系统版本时间失败:', e.message); }
   await require('./src/paths').loadPaths();
   await require('./src/permissions').loadPermissions();
   // 附件按案件文件夹存储：启动时执行一次性迁移
