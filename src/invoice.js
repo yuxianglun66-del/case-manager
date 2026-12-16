@@ -1,86 +1,130 @@
 /* 发票要素提取：从 OCR/文字层文本中解析 发票/票据号码、金额、日期。
-   兼容：增值税发票（数电票/老票）+ 医疗门诊/住院收费票据（财政票据）。
+   兼容：数电票/老版增值税发票 + 医疗/财政票据（山东医疗票等）。
+   重点容忍 OCR 噪声：号码混入错字（佣/田/闐…）、￥ 丢失、全角标点（．·、，）、空格打断。
    纯正则实现，识别不出的字段返回 null（由调用方标记 none / 待人工修正）。 */
 
 /* ---------- 号码 ----------
-   优先级：数电票 20 位 → 老版发票 8 位 → 票据号码(医疗/财政票据) →
-   发票号码 8-20 位兜底 → 票号。匹配前全文去空格，容忍 OCR 断行。 */
+   优先级：数电票严格20位 → 数电票OCR混字容错(剔除汉字字母后15-20位) →
+   老票8位 → 财政票据「10位号码+6位含字母校验码」→ 票据号码 → 发票号码8-20 → 票号
+   匹配前全文去空白，容忍 OCR 断行。 */
 const NO_PATTERNS = [
-  /发票号码\s*[:：]?\s*([0-9]{20})/,
-  /发票号码\s*[:：]?\s*([0-9]{8})/,
-  /票据号码\s*[:：]?\s*([0-9]{6,20})/,
-  /发票号码\s*[:：]?\s*([0-9]{8,20})/,
-  /票\s*号\s*[:：]?\s*([0-9]{8,20})/,
+  { re: /发票号码\s*[:：]?\s*([0-9]{20})/, min: 20, max: 20 },
+  { re: /发票号码\s*[:：.．]?\s*([0-9a-zA-Z田佣闐囫回匹曰口日OoIl．·，,]{14,26})/, clean: true, min: 15, max: 20 },
+  { re: /发票号码\s*[:：]?\s*([0-9]{8})/, min: 8, max: 8 },
+  // 财政票据：号码与校验码常被 OCR 挤在一起，如「170338671405b718」；
+  // 校验码 6 位必须含字母（防把数电票 20 位拦腰截断），且后 6 位不能还是纯数字
+  { re: /(?<![0-9])([0-9]{10})(?=[0-9a-z]{0,3}[a-z])[0-9a-z]{6}(?![0-9]{6})/, min: 10, max: 10 },
+  { re: /票据号码\s*[:：]?\s*([0-9]{6,20})/, min: 6, max: 20 },
+  { re: /发票号码\s*[:：]?\s*([0-9]{8,20})/, min: 8, max: 20 },
+  { re: /票\s*号\s*[:：]?\s*([0-9]{8,20})/, min: 8, max: 20 },
 ];
 
-/* ---------- 金额 ----------
-   医疗票据常见「合计金额（小写）￥123.45」「金额合计」「医疗费总额」；
-   增值税票是「价税合计」。OCR 常丢 ￥ 符号，需有纯数字兜底。 */
-const AMOUNT_LINE_RE = /价税合计|合计金额|金额合计|费用合计|医疗费总额|实收金额|合\s*计|小\s*写/;
-// ￥/¥ 带千分位小数
-const CNY_RE = /[￥¥]\s*([0-9]{1,12}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)/;
-// 纯数字金额（必须有角分，防把「数量 2」「日期」当金额）
-const NUM_RE = /([0-9]{1,12}(?:,[0-9]{3})*\.[0-9]{2})/g;
-const CNY_GLOBAL_RE = /[￥¥]\s*([0-9]{1,12}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)/g;
-
-function toNum(s) { return parseFloat(String(s).replace(/,/g, '')); }
-
-function parseAmount(text) {
-  const lines = String(text).split(/\r?\n/);
-  // 1) 合计/小写所在行：优先 ￥ 金额，其次行内最后一个「带角分」的数字
-  for (const line of lines) {
-    if (AMOUNT_LINE_RE.test(line)) {
-      const m = line.match(CNY_RE);
-      if (m) return toNum(m[1]);
-      let last = null;
-      for (const n of line.matchAll(NUM_RE)) last = n[1];
-      if (last) return toNum(last);
-    }
-  }
-  // 2）全文 ￥ 金额取最大（价税/合计通常 ≥ 税额、单价）
-  let best = null;
-  for (const m of String(text).matchAll(CNY_GLOBAL_RE)) {
-    const v = toNum(m[1]);
-    if (v > 0 && (best === null || v > best)) best = v;
-  }
-  if (best !== null) return best;
-  // 3）全文带角分数字取最大（￥ 被整个 OCR 吃掉的最后兜底）
-  best = null;
-  for (const m of String(text).matchAll(NUM_RE)) {
-    const v = toNum(m[1]);
-    if (v > 0 && (best === null || v > best)) best = v;
-  }
-  return best;
-}
-
-/* ---------- 日期 ---------- */
-const DATE_RES = [
-  /([0-9]{4})\s*年\s*([0-9]{1,2})\s*月\s*([0-9]{1,2})\s*日/,
-  /(?:开票日期|收费日期|日期)\s*[:：]?\s*([0-9]{4})[-/.]([0-9]{1,2})[-/.]([0-9]{1,2})/,
-  /([0-9]{4})[-/.]([0-9]{1,2})[-/.]([0-9]{1,2})/,
-  // 紧凑 8 位（20230824），需日期类标签锚定，防误抓票据号码
-  /(?:开票日期|收费日期|日期)\s*[:：]?\s*([0-9]{4})([0-9]{2})([0-9]{2})/,
-];
-
-function parseDate(text) {
-  const s = String(text);
-  for (const re of DATE_RES) {
-    const m = s.match(re);
-    if (m) {
-      const y = parseInt(m[1], 10), mo = parseInt(m[2], 10), d = parseInt(m[3], 10);
-      if (y >= 2000 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
-        return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-      }
-    }
+function parseInvoiceNo(text) {
+  const s = String(text).replace(/\s|\u00a0/g, '');
+  for (const p of NO_PATTERNS) {
+    const m = s.match(p.re);
+    if (!m) continue;
+    const no = p.clean ? (m[1].match(/[0-9]/g) || []).join('') : m[1];
+    if (no.length >= p.min && no.length <= p.max) return no;
   }
   return null;
 }
 
-function parseInvoiceNo(text) {
-  const s = String(text).replace(/[ \u00a0]/g, '');
-  for (const re of NO_PATTERNS) {
-    const m = s.match(re);
-    if (m) return m[1];
+/* ---------- 金额 ----------
+   增值税票「价税合计（大写）（小写）￥x」；医疗票「金额合计（大写）…（小写）x」常无 ￥。
+   策略：①合计/小写标签后找 ￥ ②全文 ￥ 取最大（价税合计≥行金额/税额）
+        ③全文带小数点数字取最大（医疗票；排除「预缴金额」上下文） */
+const AMOUNT_LABEL_RE = /价税合计|合计金额|金额合计|费用合计|医疗费总额|实收金额|小\s*写|合\s*计/g;
+
+/* 清洗金额片段：L/I≈1、O≈0、全角标点归一；千分位逗号剔除、其余逗号当小数点。
+   无小数点且 ≥4 位按末两位角分（OCR 丢小数点），3 位无法判断返回 null。 */
+function cleanAmount(raw) {
+  let s = String(raw).replace(/\s/g, '')
+    .replace(/[LlI]/g, '1').replace(/[Oo]/g, '0')
+    .replace(/[，、．·]/g, ',')
+    .replace(/[^0-9,.]/g, '');
+  if (!s) return null;
+  s = s.replace(/,/g, (m, off) => (/^[0-9]{3}(?:[.,]|$)/.test(s.slice(off + 1)) ? '' : '.'));
+  if (s.includes('.')) {
+    const v = parseFloat(s);
+    return isFinite(v) && v > 0 ? v : null;
+  }
+  if (s.length >= 4) { const v = parseFloat(s.slice(0, -2) + '.' + s.slice(-2)); return isFinite(v) ? v : null; }
+  if (s.length <= 2) { const v = parseFloat(s); return isFinite(v) && v > 0 ? v : null; }
+  return null;
+}
+
+/* 从 ￥ 符号位置解析金额：截取其后至多 18 字符数字类片段，
+   去空格后锚定解析第一个完整金额（后续同行的其他金额不影响）。 */
+function yenAmountAt(line, yenIdx) {
+  let seg = '';
+  for (let i = yenIdx + 1; i < line.length && seg.length < 18; i++) {
+    const ch = line[i];
+    if (/[0-9LlI\s,，.．·、]/.test(ch)) seg += ch; else break;
+  }
+  const m = seg.replace(/\s/g, '')
+    .match(/^([0-9LlI]{1,12}(?:[,，][0-9]{3})*(?:[．·、.，][0-9LlI]{1,2})?)/);
+  return m ? cleanAmount(m[1]) : null;
+}
+
+/* 带小数点的裸数字（无 ￥）：支持千分位与全角点号；
+   结尾禁止「点+数字」（防把日期 2026.05.24 拆成 2026.05） */
+const BARE_RE = /(?<![0-9.,．·，、])([0-9]{1,9}\s*[,，]\s*[0-9]{3}\s*[．·、.，]\s*[0-9]{1,2}|[0-9]{1,9}\s*[．·、.]\s*[0-9]{1,2})(?![0-9])(?![.．·、][0-9])/g;
+
+function parseAmount(text) {
+  const lines = String(text).split(/\r?\n/);
+  // ① 合计/小写标签附近（30 字符内）的第一个 ￥ 金额
+  for (const line of lines) {
+    for (const m of line.matchAll(AMOUNT_LABEL_RE)) {
+      const from = m.index + m[0].length;
+      const yi = line.slice(from, from + 30).search(/[￥¥]/);
+      if (yi === -1) continue;
+      const v = yenAmountAt(line, from + yi);
+      if (v !== null) return v;
+    }
+  }
+  // ② 全文 ￥ 金额取最大
+  let best = null;
+  for (const line of lines) {
+    for (const mm of line.matchAll(/[￥¥]/g)) {
+      const v = yenAmountAt(line, mm.index);
+      if (v !== null && (best === null || v > best)) best = v;
+    }
+  }
+  if (best !== null) return best;
+  // ③ 全文带小数点数字取最大（医疗票据无 ￥；排除「预缴金额」上下文）
+  for (const line of lines) {
+    for (const bm of line.matchAll(BARE_RE)) {
+      const before = line.slice(Math.max(0, bm.index - 12), bm.index);
+      if (/[预預]\s*[缴繳]/.test(before)) continue;
+      const v = cleanAmount(bm[1]);
+      if (v !== null && (best === null || v > best)) best = v;
+    }
+  }
+  return best;
+}
+
+/* ---------- 日期 ----------
+   数电票「2026年03月25日」（囗/口 代替 日）；医疗票「开票日期：2026一08一11」
+   （一 代替 -）+「就诊日期：20260811」紧凑 8 位；OCR 常把「日」认成「曰」。 */
+const DATE_RES = [
+  /([0-9]{4})\s*年\s*([0-9]{1,2})\s*月\s*([0-9]{1,2})\s*[日囗口]/g,
+  /(?:开票日期|收费日期|就诊日期|开票期|[曰日]期)\s*[:：]?\s*([0-9]{4})\s*([-/.一])\s*([0-9]{1,2})\s*\2\s*([0-9]{1,2})(?![0-9])/g,
+  /(?:开票日期|收费日期|就诊日期|开票期|[曰日]期)\s*[:：]?\s*([0-9]{4})([0-9]{2})([0-9]{2})(?![0-9])/g,
+  /(?<![0-9])([0-9]{4})\s*([-/.一])\s*([0-9]{1,2})\s*\2\s*([0-9]{1,2})(?![0-9])/g,
+];
+
+function parseDate(text) {
+  const s = String(text).replace(/\s|\u00a0/g, '');
+  for (const re of DATE_RES) {
+    for (const m of s.matchAll(re)) {
+      const nums = m.slice(1).filter(g => g !== undefined && isFinite(+g)).map(Number);
+      if (nums.length < 3) continue;
+      const [y, mo, d] = nums;
+      if (y >= 2000 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+        return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      }
+    }
   }
   return null;
 }
