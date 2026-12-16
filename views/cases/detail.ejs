@@ -417,18 +417,24 @@
         <% } %>
       </div>
       <div class="card-body">
-        <% if (invAtts.length) { %>
+        <% const _hasInvIssue = attachments.some(a => ['pending','none','failed'].includes(a.invoice_status)); %>
+        <% if (invAtts.length || _hasInvIssue) { %>
         <div id="invSummary" class="d-flex flex-wrap gap-2 align-items-center mb-3 p-2 rounded" style="background:var(--theme-surface-elevated, rgba(59,130,246,.06)); border:1px solid var(--content-border, rgba(0,0,0,.08));">
           <span class="fw-semibold"><i class="bi bi-receipt"></i> 发票统计</span>
+          <% if (invAtts.length) { %>
           <span class="badge rounded-pill text-bg-primary">识别 <%= invAtts.length %> 张</span>
           <span class="badge rounded-pill text-bg-success">价税合计 ¥<%= invSum.toFixed(2) %></span>
           <% if (invDupCount) { %>
           <span class="badge rounded-pill text-bg-danger"><i class="bi bi-exclamation-triangle"></i> 重复 <%= invDupCount %> 张</span>
           <% } %>
+          <% } %>
           <% if (attachments.some(a => a.invoice_status === 'pending')) { %>
           <span class="badge rounded-pill text-bg-secondary"><i class="bi bi-hourglass-split"></i> 识别中…</span>
           <% } %>
-          <span class="text-muted small ms-auto">仅统计备注含「发票」的附件；点击每行徽标可修正</span>
+          <% if (_hasInvIssue) { %>
+          <span class="badge rounded-pill text-bg-warning"><i class="bi bi-slash-circle"></i> 未识别 <%= attachments.filter(a => ['none','failed'].includes(a.invoice_status)).length %> 张（点徽标手动修正）</span>
+          <% } %>
+          <span class="text-muted small ms-auto">仅统计备注含「发票」的附件；点每行徽标可修正</span>
         </div>
         <% } %>
         <div class="mb-3">
@@ -462,7 +468,12 @@
                   <a class="att-thumb" href="javascript:void(0)" onclick="lbOpen(<%= imgList.findIndex(x => x.id === gi.id) %>)" title="<%= gi.original_name.replace(/["'<>]/g, '') %>">
                     <img src="/api/attachments/<%= gi.id %>/file" loading="lazy" decoding="async" alt="">
                   </a>
-                  <%- invBadge(gi) %>
+                  <div class="d-flex justify-content-center">
+                    <%- invBadge(gi) %>
+                    <% if (can('attachments.manage') && (String(gi.mime_type) === 'application/pdf' || /^image\//.test(String(gi.mime_type)))) { %>
+                    <button class="btn btn-ico btn-light border-0 p-0 ms-1" style="font-size:.75rem" title="重新识别发票" onclick="event.preventDefault(); invRecognize(<%= gi.id %>)"><i class="bi bi-arrow-clockwise"></i></button>
+                    <% } %>
+                  </div>
                   <% }) %>
                 </div>
                 <% } %>
