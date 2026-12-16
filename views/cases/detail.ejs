@@ -22,6 +22,8 @@
   const invSum = invAtts.reduce((s, a) => s + (a.invoice_amount != null ? Number(a.invoice_amount) : 0), 0);
   const invDupCount = invAtts.filter(a => a.invoice_no && invDupNos.has(a.invoice_no)).length;
   const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&'+'amp;','<':'&'+'lt;','>':'&'+'gt;','"':'&'+'quot;',"'":'&#39;'}[c]));
+  /* Date → 本地日期 YYYY-MM-DD（date input 只认该格式；toISOString 会受时区偏移影响差一天） */
+  const invFmtDate = d => { if (!d) return null; const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
   /* 行内发票徽标 HTML（图片/非图片通用） */
   const invBadge = (a) => {
     if (a.invoice_status === 'pending') return '<span class="badge rounded-pill text-bg-secondary inv-badge" title="识别中…"><i class="bi bi-hourglass-split"></i> 识别中</span>';
@@ -768,7 +770,7 @@
   function fmtDT(v) { if (!v) return ''; const d = new Date(v); if (isNaN(d.getTime())) return ''; const p = n => n < 10 ? '0' + n : n; return d.getFullYear() + '年' + (d.getMonth()+1) + '月' + d.getDate() + '日 ' + p(d.getHours()) + ':' + p(d.getMinutes()); }
   let replaceTarget = null;
   /* 附件发票信息索引（invEdit 用） */
-  window.__ATT__ = {<% for (const a of attachments) { %><%= a.id %>: { original_name: <%- JSON.stringify(a.original_name) %>, invoice_no: <%- JSON.stringify(a.invoice_no || null) %>, invoice_amount: <%- a.invoice_amount != null ? JSON.stringify(Number(a.invoice_amount)) : 'null' %>, invoice_date: <%- JSON.stringify(a.invoice_date || null) %> },<% } %>};
+  window.__ATT__ = {<% for (const a of attachments) { %><%= a.id %>: { original_name: <%- JSON.stringify(a.original_name) %>, invoice_no: <%- JSON.stringify(a.invoice_no || null) %>, invoice_amount: <%- a.invoice_amount != null ? JSON.stringify(Number(a.invoice_amount)) : 'null' %>, invoice_date: <%- a.invoice_date ? JSON.stringify(invFmtDate(a.invoice_date)) : 'null' %> },<% } %>};
 
   document.getElementById('uploadForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1619,4 +1621,15 @@
     lbZoomLevel = Math.min(6, Math.max(0.25, lbZoomLevel * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
     lbApplyZoom();
   }, { passive: false });
+
+  /* 识别中自动刷新：页面存在 pending 徽标时每 6s reload，
+     识别完成后统计/重复标红/徽标数据无需手动刷新即出现 */
+  (function () {
+    if (!document.querySelector('.inv-badge .bi-hourglass-split')) return;
+    let invReloadTimer = setTimeout(() => location.reload(), 6000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { clearTimeout(invReloadTimer); }
+      else if (document.querySelector('.inv-badge .bi-hourglass-split')) { invReloadTimer = setTimeout(() => location.reload(), 6000); }
+    });
+  })();
 </script>
