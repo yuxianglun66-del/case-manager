@@ -1082,7 +1082,9 @@ router.post('/attachments/:id/invoice', requirePermission('attachments.manage'),
     if (amount != null && (!isFinite(amount) || amount < 0)) return res.status(400).json({ error: '金额格式不正确' });
     if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: '日期格式应为 YYYY-MM-DD' });
     await pool.query(
-      `UPDATE attachments SET invoice_no=$2, invoice_amount=$3, invoice_date=$4, invoice_status=CASE WHEN $2::text IS NULL AND $3::numeric IS NULL AND $4::date IS NULL THEN 'none' ELSE 'done' END, invoice_error=NULL WHERE id=$1`,
+      `UPDATE attachments SET invoice_no=$2::text, invoice_amount=$3::numeric, invoice_date=$4::date,
+         invoice_status=CASE WHEN $2::text IS NULL AND $3::numeric IS NULL AND $4::date IS NULL THEN 'none' ELSE 'done' END,
+         invoice_error=NULL WHERE id=$1`,
       [id, no, amount, date]
     );
     await audit(req, '修正发票信息', { entity_type: 'attachment', entity_id: id, detail: '附件「' + att.original_name + '」发票号 ' + (no || '（空）') });
