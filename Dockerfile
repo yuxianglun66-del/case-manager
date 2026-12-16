@@ -1,3 +1,6 @@
+# 基础镜像说明：服务器 docker daemon 配置了镜像加速器（registry-mirrors），
+# 加速器限流(429)时 build 拉 ubuntu:22.04 元数据失败。
+# 处理：优先用本地已有镜像；或换 .doker.m.daocloud.io 等加速器；或 docker pull 直接重试。
 FROM ubuntu:22.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
